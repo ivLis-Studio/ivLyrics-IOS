@@ -2,7 +2,9 @@ name: Spotify tweak development checks
 
 on:
   workflow_dispatch:
+  # Branch pushes with a pull request (Dependabot's) run through pull_request; pushing them as well ran macOS twice.
   push:
+    branches: [main]
     paths:
       - 'spotify-tweak/**'
       - 'ivLyrics-IOS/Models.swift'

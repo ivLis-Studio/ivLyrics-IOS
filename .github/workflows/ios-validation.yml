@@ -2,7 +2,9 @@ name: iOS Validation
 
 on:
   workflow_dispatch:
+  # Branch pushes with a pull request (Dependabot's) run through pull_request; pushing them as well ran macOS twice.
   push:
+    branches: [main]
     paths:
       - 'ivLyrics-IOS/SettingsDesign.swift'
       - 'ivLyrics-IOS/SettingsComponents.swift'
