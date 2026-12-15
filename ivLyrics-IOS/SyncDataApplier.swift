@@ -93,12 +93,14 @@ enum SyncDataApplier {
 
         let fullChars = IvLyricsUtilities.splitChars(baseLines.joined())
         syncLines = normalizeParallelParts(syncLines, fullChars: fullChars)
-        // Rendered text shows these gaps, while every index still refers to fullChars.
+        // Rendered text shows these gaps and folded radicals, one character for one,
+        // while every index still refers to fullChars.
         let gaps = sourceGaps(
             sourceLines: baseLines,
             displayLines: getBaseLyricLines(baseLyrics.map(\.text), normalizeParentheticalLines: normalizeParentheticalLines),
             charCount: fullChars.count
         )
+        let displayChars = fullChars.map(LyricRadicals.fold)
         diagnostics.append("char map: fullChars=\(fullChars.count)")
 
         var result: [LyricsLine] = []
@@ -111,18 +113,18 @@ enum SyncDataApplier {
             }
 
             let nextLine = nextUsableLine(syncLines, startIndex: index + 1, fullCharCount: fullChars.count)
-            let lineText = joinDisplayChars(fullChars, gaps: gaps, start: line.start, end: line.end)
+            let lineText = joinDisplayChars(displayChars, gaps: gaps, start: line.start, end: line.end)
             var lineStartMs = secondsToMs(line.chars[0])
             var lineEndMs = nextLine?.chars.first.map(secondsToMs) ?? (secondsToMs(line.chars[line.chars.count - 1]) + 2_000)
             let lineDurationSec = Double(lineEndMs - lineStartMs) / 1000.0
             let avgCharDuration = max(0.2, lineDurationSec / Double(max(1, line.chars.count)))
             let lastCharMaxDuration = max(0.5, min(1.5, avgCharDuration * 2.5))
 
-            let timedLine = buildLineSyllables(line: line, fullChars: fullChars, gaps: gaps, lineEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
+            let timedLine = buildLineSyllables(line: line, fullChars: displayChars, gaps: gaps, lineEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
             guard !timedLine.syllables.isEmpty else { continue }
             lineEndMs = timedLine.endTimeMs
 
-            let vocalParts = buildVocalParts(line: line, fullChars: fullChars, gaps: gaps, fallbackEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
+            let vocalParts = buildVocalParts(line: line, fullChars: displayChars, gaps: gaps, fallbackEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
             if vocalParts.count > 1 {
                 let leadPart = vocalParts.first { $0.role == "lead" } ?? vocalParts[0]
                 for part in vocalParts {
@@ -806,7 +808,8 @@ enum SyncDataApplier {
         var gaps = Array(repeating: "", count: charCount)
         guard sourceLines.count == displayLines.count else { return gaps }
         var offset = 0
-        for (source, display) in zip(sourceLines, displayLines) {
+        // Radicals compare folded, since a shown line folds them and its source keeps them.
+        for (source, display) in zip(sourceLines.map(LyricRadicals.fold), displayLines.map(LyricRadicals.fold)) {
             let added = source == display ? [] : LrcParser.addedWhitespace(source: source, display: display)
             for (index, gap) in added.enumerated() where offset + index < charCount {
                 gaps[offset + index] = gap

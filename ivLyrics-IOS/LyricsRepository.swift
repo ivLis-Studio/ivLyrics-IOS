@@ -220,7 +220,9 @@ actor LyricsRepository {
     }
 
     private func markProviderLyricsNormalized(_ result: LyricsResult) -> LyricsResult {
-        var marked = OpenLyricsProvider.markEntitiesDecoded(in: result)
+        // Every surface and cache reads this copy. Its lines fold radicals and keep the
+        // provider's text for community sync.
+        var marked = OpenLyricsProvider.markEntitiesDecoded(in: result).foldingRadicals()
         if marked.providerId == "lrclib", !marked.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision) {
             marked.selectionPolicyKey += LrcParser.lrclibTextCacheRevision
         }
@@ -236,7 +238,8 @@ actor LyricsRepository {
             diskCache.remove(key)
             return nil
         }
-        return result
+        // An entry saved before radicals were folded reads back like a fresh result.
+        return result.foldingRadicals()
     }
 
     private func privacySafeContributorFallback(_ result: LyricsResult) -> LyricsResult {
@@ -1204,9 +1207,10 @@ actor LyricsRepository {
         let lineSynced = candidate.useSyncedLyrics()
         let plain = LrcParser.parsePlain(candidate.plainLyrics)
         let duration = secondsToMs(candidate.durationSeconds, fallbackDurationMs: track?.durationMs ?? 0)
-        let lines = lineSynced
+        // The user's choice shows folded radicals like any lookup (see LyricRadicals).
+        let lines = (lineSynced
             ? LrcParser.restoreLrclibSpacing(LrcParser.parseSynced(candidate.syncedLyrics, durationMs: duration), plain: plain)
-            : plain
+            : plain).map { $0.foldingRadicals(keepingSource: true) }
         if lines.isEmpty {
             return LyricsResult.empty(ui(candidate.instrumental ? "repo.instrumental" : "repo.no_renderable_lyrics", settings: settings))
         }

@@ -138,6 +138,10 @@ production += """
         return diskCache.get("round-trip")
     }
     func marked(_ result: LyricsResult) -> LyricsResult { markProviderLyricsNormalized(result) }
+    func diskRead(_ result: LyricsResult) -> LyricsResult? {
+        diskCache.put("read", result: result)
+        return reusableDiskCachedLyrics("read")
+    }
     func reusesDiskEntry(_ result: LyricsResult) -> Bool {
         diskCache.put("revision", result: result)
         return reusableDiskCachedLyrics("revision") != nil

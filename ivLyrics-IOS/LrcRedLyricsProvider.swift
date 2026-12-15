@@ -235,7 +235,8 @@ enum LrcRedLyricsProvider {
 
     private static func lineTexts(_ lines: [LyricsLine]) -> [String] {
         lines.compactMap { line in
-            let text = line.text.precomposedStringWithCanonicalMapping.trimmed
+            // Displayed lines fold radicals; provider and older cached lines keep them.
+            let text = LyricRadicals.fold(line.text).precomposedStringWithCanonicalMapping.trimmed
             return text.isEmpty ? nil : text
         }
     }
@@ -463,6 +464,9 @@ enum LyricsTimingUpgrade {
 
     /// The word-timed replacement for a line-timed lrc.red result, or nil if it does not apply.
     static func upgradedBase(_ base: LyricsResult, timedLines: [LyricsLine]) -> LyricsResult? {
+        // Generated timing never passes the repository's fold, so each job folds its lines
+        // here to match the displayed rows.
+        let timedLines = timedLines.map { $0.foldingRadicals(keepingSource: false) }
         guard canUpgrade(base), timedLines.count == base.lines.count,
               LrcRedLyricsProvider.sameLineTexts(base.lines, timedLines) else { return nil }
         var upgraded = base

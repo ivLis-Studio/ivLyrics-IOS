@@ -632,6 +632,61 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// Kangxi and CJK radicals look like ordinary kanji but are different code points
+/// (e.g. U+2F9C for U+8DB3), so tokenizers, furigana and translation skip them. NFKC maps
+/// each one to its unified ideograph, one BMP scalar for one, so lengths and sync offsets
+/// stay the same. ivLyrics PC and Android apply the same rule.
+enum LyricRadicals {
+    /// The text with each radical folded; the text itself when it has none.
+    static func fold(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: isRadical) else { return text }
+        var scalars = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            let folded = isRadical(scalar) ? String(scalar).precomposedStringWithCompatibilityMapping.unicodeScalars : nil
+            // Only a single BMP scalar keeps every offset in place.
+            if let folded, folded.count == 1, let ideograph = folded.first, ideograph.value <= 0xFFFF {
+                scalars.append(ideograph)
+            } else {
+                scalars.append(scalar)
+            }
+        }
+        return String(scalars)
+    }
+
+    private static func isRadical(_ scalar: Unicode.Scalar) -> Bool {
+        (0x2E80...0x2EFF).contains(scalar.value) || (0x2F00...0x2FDF).contains(scalar.value)
+    }
+}
+
+extension LyricsLine {
+    /// This line with radicals folded in its text, syllables and vocal parts. keepingSource
+    /// keeps the provider's text as sourceText, which community sync offsets and fingerprints
+    /// refer to. An existing sourceText (LRCLIB's timed text) already is the provider's text.
+    func foldingRadicals(keepingSource: Bool) -> LyricsLine {
+        var line = self
+        line.text = LyricRadicals.fold(text)
+        line.syllables = syllables.map { syllable in
+            var folded = syllable
+            folded.text = LyricRadicals.fold(syllable.text)
+            return folded
+        }
+        line.vocalParts = vocalParts.map { part in
+            var folded = part
+            folded.text = LyricRadicals.fold(part.text)
+            folded.syllables = part.syllables.map { syllable in
+                var foldedSyllable = syllable
+                foldedSyllable.text = LyricRadicals.fold(syllable.text)
+                return foldedSyllable
+            }
+            return folded
+        }
+        if keepingSource, sourceText == nil, !line.text.unicodeScalars.elementsEqual(text.unicodeScalars) {
+            line.sourceText = text
+        }
+        return line
+    }
+}
+
 enum LyricsTextShaping {
     static func requiresContinuousShaping(_ text: String) -> Bool {
         text.unicodeScalars.contains { scalar in
@@ -1669,6 +1724,16 @@ struct LyricsResult: Codable, Equatable, Sendable {
         return ["line", "word", "character", "mixed"].contains(normalized)
             ? normalized
             : "unknown"
+    }
+}
+
+extension LyricsResult {
+    /// A copy whose lines fold radicals. A folded synced or plain line keeps the provider's
+    /// text as sourceText for community sync.
+    func foldingRadicals() -> LyricsResult {
+        var folded = self
+        folded.lines = lines.map { $0.foldingRadicals(keepingSource: !karaoke) }
+        return folded
     }
 }
 

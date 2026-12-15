@@ -136,6 +136,31 @@ shown.lines = base.lines.map { $0.withSupplements(pronunciation: "pron", transla
 let retimed = LyricsTimingUpgrade.retime(shown, with: upgraded)
 check(retimed.karaoke && retimed.lines.allSatisfy { $0.translationText == "trans" && $0.pronunciationText == "pron" }, "Supplements carry over")
 check(retimed.lines[1].syllables.map(\.text) == ["日本 ", "語"], "Supplemented lines take the new timing")
+// lrc.red text can hold radicals (U+2F9C, shown like 足). Displayed lines fold them and keep the
+// provider's text as sourceText; generated timing still carries the radical.
+let radicalResponse = """
+{"id":"GBARL1901205","lyrics":{"timing":"word","lines":[
+ {"text":"還る切符が\u{2F9C}りない","begin":1,"end":2,"words":[[{"text":"還る","begin":1,"end":1.2}],[{"text":"切符が","begin":1.2,"end":1.5}],[{"text":"\u{2F9C}りない","begin":1.5,"end":2}]]}
+]}}
+"""
+let radicalTiming = try! P.parseWordSyncResponse(radicalResponse, expectedIsrc: "GBARL1901205")
+let providerLine = LyricsLine(startTimeMs: 1000, endTimeMs: 3000, text: "還る切符が\u{2F9C}りない")
+var shownLine = providerLine
+shownLine.text = "還る切符が足りない"
+shownLine.sourceText = providerLine.text
+let shownBase = LyricsResult(lines: [shownLine], providerLabel: "lrc.red synced", detail: P.attribution, karaoke: false,
+                             providerId: "lrcred", selectionPolicyKey: "policy")
+let radicalUpgrade = LyricsTimingUpgrade.upgradedBase(shownBase, timedLines: radicalTiming)
+check(radicalUpgrade != nil, "Generated timing reaches the folded lines on screen")
+check(radicalUpgrade?.lines.map(\.text) == ["還る切符が足りない"] && radicalUpgrade?.lines.first?.id == shownLine.id,
+      "The upgraded line keeps its folded text and identity")
+check(radicalUpgrade?.lines.first?.syllables.map(\.text) == ["還る", "切符が", "足りない"]
+      && radicalUpgrade?.lines.first?.syllables.map(\.startTimeMs) == [1000, 1200, 1500],
+      "Upgraded words show the folded text at unchanged times")
+let olderCache = LyricsResult(lines: [providerLine], providerLabel: "lrc.red synced", detail: P.attribution, karaoke: false,
+                              providerId: "lrcred", selectionPolicyKey: "policy")
+check(radicalUpgrade.map { LyricsTimingUpgrade.upgrades(olderCache, to: $0) && LyricsTimingUpgrade.upgrades(shownBase, to: $0) } == true,
+      "A cache entry saved before folding still takes the timing")
 var other = base
 other.lines[1].text = "Different"
 check(LyricsTimingUpgrade.upgradedBase(other, timedLines: timed) == nil, "Different text is never retimed")

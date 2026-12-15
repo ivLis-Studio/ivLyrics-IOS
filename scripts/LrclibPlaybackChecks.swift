@@ -111,6 +111,10 @@ private func startsMs(_ count: Int, from first: Int64) -> [Int64] {
     (0..<count).map { first + Int64($0) * 100 }
 }
 
+private func syllableTexts(_ lines: [LyricsLine]) -> [[String]] {
+    lines.map { line in line.syllables.map(\.text) }
+}
+
 @main
 private struct LrclibPlaybackChecks {
     static func main() async throws {
@@ -193,6 +197,101 @@ private struct LrclibPlaybackChecks {
         let edgeLyrics = try await repo.synced(track: track)
         check(edgeLyrics?.lines.map(\.text) == ["Go,  go!", "", "你好世界", "Otherword!", "two words"],
               "Restore only missing whitespace on matching lines")
+
+        // LRCLIB text with two radicals (U+2F9C and U+2F47, shown like 足 and 日). Community syncs
+        // fingerprint the record as stored, radicals included.
+        let rawRows = ["還る切符が\u{2F9C}りない", "\u{2F47}が暮れる"]
+        let rawSources = rawRows.map(Optional.some)
+        let shownRows = ["還る切符が足りない", "日が暮れる"]
+        let radicalBody = candidateBody(id: 4242, plain: rawRows.joined(separator: "\n"),
+                                        synced: "[00:01.00]\(rawRows[0])\n[00:05.00]\(rawRows[1])")
+        LrclibFixtureProtocol.reset { _ in .init(body: radicalBody) }
+        let providerRows = try await repo.synced(track: track)!
+        check(providerRows.lines.map(\.text) == rawRows, "the provider keeps LRCLIB's text")
+        let stored = await repo.marked(providerRows.withSelection(providerId: "lrclib", selectionPolicyKey: "provider-policy-v2|fixture"))
+        check(stored.lines.map(\.text) == shownRows, "every surface reads folded ideographs, got: \(stored.lines.map(\.text))")
+        check(stored.lines.map(\.sourceText) == rawSources && stored.lines.map(\.id) == providerRows.lines.map(\.id)
+              && stored.lines.map(\.startTimeMs) == [1000, 5000],
+              "folded lines keep LRCLIB's text for community sync, their identity and times")
+        let reread = await repo.diskRead(stored)
+        check(reread?.lines == stored.lines, "a cached row reads back like a fresh one")
+        let olderEntry = providerRows.withSelection(providerId: "lrclib",
+                                                    selectionPolicyKey: "provider-policy-v2|fixture" + LrcParser.lrclibTextCacheRevision)
+        let olderRead = await repo.diskRead(olderEntry)
+        check(olderRead?.lines.map(\.text) == shownRows && olderRead?.lines.map(\.sourceText) == rawSources,
+              "an entry saved before folding reads back folded, got: \(olderRead?.lines.map(\.text) ?? [])")
+        let manualRadicals = try await repo.manualLyrics(candidate: try await repo.candidate(track: track, custom: "")!)
+        check(manualRadicals.lines.map(\.text) == shownRows && manualRadicals.lines.map(\.sourceText) == rawSources,
+              "a manual LRCLIB choice is folded too, got: \(manualRadicals.lines.map(\.text))")
+
+        // A sync made on LRCLIB's text applies to the provider's lines as the lookup does, and to the
+        // cached copy when it arrives later, with an exact fingerprint match and the same result.
+        let radicalSync = savedSource(id: 4242, text: rawRows.joined(separator: "\n"))
+        let fromProvider = try await repo.karaoke(track: track, sync: radicalSync)
+        check(fromProvider?.lines.map(\.text) == shownRows
+              && fromProvider?.lines.first?.syllables.map(\.text) == ["還", "る", "切", "符", "が", "足", "り", "な", "い"],
+              "karaoke from LRCLIB's lines shows folded syllables, got: \(fromProvider?.lines.first?.syllables.map(\.text) ?? [])")
+        let later = SyncDataApplier.applyWithDiagnostics(baseLyrics: reread?.lines ?? [], syncBody: radicalSync.syncBody, track: track)
+        check(later.diagnostics.contains { $0.hasPrefix("source fingerprint matched") }
+              && !later.diagnostics.contains { $0.contains("fallback") },
+              "the cached copy matches the saved fingerprint exactly: \(later.diagnostics)")
+        check(later.lines.map(\.text) == fromProvider?.lines.map(\.text)
+              && syllableTexts(later.lines) == fromProvider.map { syllableTexts($0.lines) }
+              && later.lines.map { $0.syllables.map(\.startTimeMs) } == [startsMs(9, from: 1000), startsMs(5, from: 6000)],
+              "a later sync renders the cached copy the same, at unchanged times")
+        var wordSync = radicalSync
+        wordSync.syncBody["lines"] = [
+            ["start": 0, "end": 8, "granularity": "word", "chars": [1, 1, 1.2, 1.2, 1.2, 1.5, 1.5, 1.5, 1.5]],
+            ["start": 9, "end": 13, "granularity": "word", "chars": [5, 5, 5.3, 5.3, 5.3]],
+        ]
+        let radicalWords = SyncDataApplier.applyWithDiagnostics(baseLyrics: reread?.lines ?? [], syncBody: wordSync.syncBody, track: track)
+        check(syllableTexts(radicalWords.lines) == [["還る", "切符が", "足りない"], ["日が", "暮れる"]]
+              && radicalWords.lines.first?.syllables.map(\.startTimeMs) == [1000, 1200, 1500],
+              "word timing collapses into folded words, got: \(syllableTexts(radicalWords.lines))")
+        var partSync = radicalSync
+        var partLines = radicalSync.syncBody["lines"] as! [[String: Any]]
+        partLines[1]["parallel"] = ["parts": [
+            ["id": "a", "role": "lead", "ranges": [["start": 9, "end": 13]], "chars": times(5, from: 6)],
+            ["id": "b", "role": "background", "ranges": [["start": 9, "end": 10]], "chars": times(2, from: 6.05)],
+        ]]
+        partSync.syncBody["lines"] = partLines
+        let vocalLine = SyncDataApplier.applyWithDiagnostics(baseLyrics: reread?.lines ?? [], syncBody: partSync.syncBody, track: track).lines.last
+        check(vocalLine?.text == "日が暮れる" && vocalLine?.vocalParts.map(\.text) == ["日が暮れる", "日が"]
+              && vocalLine?.vocalParts.last?.syllables.map(\.text) == ["日", "が"]
+              && vocalLine?.vocalParts.last?.syllables.map(\.startTimeMs) == [6050, 6150],
+              "vocal parts show folded radicals, got: \(vocalLine?.vocalParts.map(\.text) ?? [])")
+
+        // A timed row that lost a space and holds a radical shows both repairs.
+        let spacedBody = candidateBody(id: 4243, plain: "還る切符が\u{2F9C}りない 夜明けまで", synced: "[00:01.00]還る切符が\u{2F9C}りない夜明けまで")
+        LrclibFixtureProtocol.reset { _ in .init(body: spacedBody) }
+        let spacedShown = await repo.marked(try await repo.synced(track: track)!)
+        check(spacedShown.lines.map(\.text) == ["還る切符が足りない 夜明けまで"]
+              && spacedShown.lines.map(\.sourceText) == [Optional("還る切符が\u{2F9C}りない夜明けまで")],
+              "the shown row adds the space and folds the radical, got: \(spacedShown.lines.map(\.text))")
+        let spacedApplied = SyncDataApplier.applyWithDiagnostics(baseLyrics: spacedShown.lines,
+            syncBody: savedSource(id: 4243, text: "還る切符が\u{2F9C}りない夜明けまで").syncBody, track: track)
+        let spacedLine = spacedApplied.lines.first
+        check(spacedApplied.diagnostics.contains { $0.hasPrefix("source fingerprint matched") }
+              && spacedLine?.text == "還る切符が足りない 夜明けまで"
+              && spacedLine?.syllables.map(\.text)[5..<10] == ["足", "り", "な", "い ", "夜"]
+              && spacedLine?.syllables.map(\.startTimeMs) == startsMs(14, from: 1000),
+              "the gap ends its word next to a folded radical, got: \(spacedLine?.syllables.map(\.text) ?? []) \(spacedApplied.diagnostics)")
+
+        // Every radical in both blocks shows as one BMP scalar: its ideograph, or itself.
+        let block = String(String.UnicodeScalarView((0x2E80...0x2FDF).compactMap(Unicode.Scalar.init)))
+        let blockCount = block.unicodeScalars.count
+        let blockLine = SyncDataApplier.applyWithDiagnostics(baseLyrics: [LyricsLine(startTimeMs: 1000, endTimeMs: 90_000, text: block)],
+            syncBody: ["version": 5, "lines": [["start": 0, "end": blockCount - 1, "chars": times(blockCount, from: 1)]]], track: track).lines.first
+        var foldedRadicals = 0
+        for (original, shown) in zip(block.unicodeScalars, blockLine?.syllables.map(\.text) ?? []) {
+            let scalars = Array(shown.unicodeScalars)
+            check(scalars.count == 1 && scalars[0].value <= 0xFFFF, "one BMP scalar for U+\(String(original.value, radix: 16))")
+            guard scalars[0] != original else { continue }
+            foldedRadicals += 1
+            check(scalars[0].properties.isUnifiedIdeograph, "folds to an ideograph: U+\(String(original.value, radix: 16))")
+        }
+        check(blockLine?.syllables.count == blockCount && foldedRadicals == 216,
+              "214 Kangxi and two supplement radicals fold, got \(foldedRadicals)")
 
         // Every miss in the entire custom stage precedes the first official ID GET.
         LrclibFixtureProtocol.reset { request in
