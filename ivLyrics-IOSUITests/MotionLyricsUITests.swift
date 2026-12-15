@@ -75,6 +75,26 @@ final class MotionLyricsUITests: XCTestCase {
         capture("motion-menu-closed")
     }
 
+    func testOptionsUseBuiltInDirectionWithoutAIProvider() {
+        app = XCUIApplication()
+        app.launchArguments = ["--ivlyrics-ui-test"]
+        app.launchEnvironment = ["IVLYRICS_DEBUG_FIXTURE": "1", "IVLYRICS_DEBUG_SHOW_MOTION": "1",
+                                 "IVLYRICS_UI_SURFACE": "player", "IVLYRICS_UI_LANGUAGE": "en",
+                                 "IVLYRICS_UI_DEFAULTS_ID": UUID().uuidString,
+                                 "IVLYRICS_DEBUG_MOTION_CONTROLS_S": String(Int(controlsSeconds))]
+        app.launch()
+
+        let options = app.buttons["motion.options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 20))
+        options.tap()
+        let direction = app.buttons["AI direction"]
+        XCTAssertTrue(direction.waitForExistence(timeout: 5))
+        XCTAssertFalse(direction.isEnabled)
+        XCTAssertTrue(app.buttons["Built-in direction"].exists)
+        XCTAssertTrue(app.buttons["No AI provider is set up. Choose an AI provider in Settings."].exists)
+        capture("motion-built-in-direction")
+    }
+
     /// The middle of the 40pt close button, 14pt below and 16pt inside the top trailing corner
     /// of the safe area.
     private func closePoint(of root: XCUIElement, in window: XCUIElement) -> XCUICoordinate {

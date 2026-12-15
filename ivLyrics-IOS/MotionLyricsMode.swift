@@ -186,7 +186,7 @@ struct MotionLyricsWebView: UIViewRepresentable {
     var playing: Bool
     var rate: Double
     var labels: [String: String]
-    var aiAvailable: Bool
+    var aiEnabled: Bool
     var insets: EdgeInsets
     /// The viewer's comfort: { intensity: calm | normal | wild, rotation: full | gentle | off, safe }.
     var motion: [String: Any]
@@ -228,7 +228,8 @@ struct MotionLyricsWebView: UIViewRepresentable {
         coordinator.bridge = bridge
         coordinator.wanted = Coordinator.Wanted(
             songJSON: songJSON,
-            options: Coordinator.optionsJSON(labels: labels, aiAvailable: aiAvailable, insets: insets, motion: motion),
+            options: Coordinator.optionsJSON(labels: labels, aiAvailable: aiEnabled, insets: insets, motion: motion),
+            aiEnabled: aiEnabled,
             positionMs: positionMs,
             playing: playing,
             rate: rate,
@@ -261,6 +262,7 @@ struct MotionLyricsWebView: UIViewRepresentable {
         struct Wanted {
             var songJSON: String
             var options: String
+            var aiEnabled: Bool
             var positionMs: Double
             var playing: Bool
             var rate: Double
@@ -273,6 +275,7 @@ struct MotionLyricsWebView: UIViewRepresentable {
         private var ready = false
         private var sentSong: String?
         private var sentOptions: String?
+        private var sentAiEnabled: Bool?
         private var sentRetake = 0
 
         static func optionsJSON(labels: [String: String], aiAvailable: Bool, insets: EdgeInsets, motion: [String: Any]) -> String {
@@ -293,16 +296,19 @@ struct MotionLyricsWebView: UIViewRepresentable {
         /// Sends what changed. Options go first: the page reads them when it takes a song.
         func flush() {
             guard ready, let wanted else { return }
+            let directionChanged = sentAiEnabled.map { $0 != wanted.aiEnabled } ?? false
+            let sameSong = sentSong == wanted.songJSON
             if sentOptions != wanted.options {
                 sentOptions = wanted.options
+                sentAiEnabled = wanted.aiEnabled
                 run("ivLyricsMotionHost.configure(\(wanted.options))")
             }
             if sentSong != wanted.songJSON {
                 sentSong = wanted.songJSON
                 run("ivLyricsMotionHost.setTrack(\(wanted.songJSON.isEmpty ? "null" : wanted.songJSON))")
             }
-            // "Direct again": the page counts the new edits per song.
-            if wanted.retake > sentRetake {
+            // A new song already starts with the current direction.
+            if wanted.retake > sentRetake || (directionChanged && sameSong && !wanted.songJSON.isEmpty) {
                 sentRetake = wanted.retake
                 run("ivLyricsMotionHost.redirect()")
             }
@@ -316,6 +322,7 @@ struct MotionLyricsWebView: UIViewRepresentable {
                 ready = true
                 sentSong = nil
                 sentOptions = nil
+                sentAiEnabled = nil
                 // A reloaded page starts from the song's first edit; earlier requests are not replayed.
                 sentRetake = wanted?.retake ?? 0
                 flush()
@@ -329,9 +336,17 @@ struct MotionLyricsWebView: UIViewRepresentable {
                     y: number(message["y"], 0)
                 ))
             case "direct":
-                answer(message) { bridge, prompt in try await bridge.direct(prompt) } key: { $0["prompt"] as? String }
+                // A message may already be queued when the viewer switches direction.
+                answer(message) { [weak self] bridge, prompt in
+                    guard self?.wanted?.aiEnabled == true else { throw CancellationError() }
+                    return try await bridge.direct(prompt)
+                } key: { $0["prompt"] as? String }
             case "cacheGet":
-                answer(message) { bridge, key in await bridge.cached(key) } key: { $0["key"] as? String }
+                // The page checks for a cached AI take before looking for a provider.
+                answer(message) { [weak self] bridge, key in
+                    guard self?.wanted?.aiEnabled == true else { return "" }
+                    return await bridge.cached(key)
+                } key: { $0["key"] as? String }
             case "cacheSet":
                 if let key = message["key"] as? String, let value = message["value"] as? String {
                     bridge?.store(key, value)
@@ -404,6 +419,7 @@ struct MotionLyricsModeView: View {
     @Binding var isPresented: Bool
     let camera: MotionBackdropCamera
 
+    @AppStorage("motion_lyrics_direction") private var motionDirection = "ai"
     // The viewer's comfort (the desktop app's motion intensity, screen rotation and photosensitivity-safe settings).
     @AppStorage("motion_lyrics_intensity") private var motionIntensity = "normal"
     @AppStorage("motion_lyrics_rotation") private var motionRotation = "full"
@@ -419,7 +435,8 @@ struct MotionLyricsModeView: View {
     @State private var controlsToken = UUID()
 
     var body: some View {
-        GeometryReader { proxy in
+        let director = model.motionDirector
+        return GeometryReader { proxy in
             ZStack {
                 TimelineView(.periodic(from: Self.sampleEpoch, by: Self.positionSampleInterval)) { _ in
                     MotionLyricsWebView(
@@ -431,7 +448,7 @@ struct MotionLyricsModeView: View {
                             "directing": settings.t("motion.directing"),
                             "failed": settings.t("motion.direct_failed")
                         ],
-                        aiAvailable: model.motionDirectionAvailable,
+                        aiEnabled: motionDirection == "ai" && director != nil,
                         insets: pageInsets(proxy.safeAreaInsets),
                         motion: [
                             "intensity": Self.intensities.contains(motionIntensity) ? motionIntensity : "normal",
@@ -458,7 +475,7 @@ struct MotionLyricsModeView: View {
                 }
 
                 HStack(spacing: 8) {
-                    optionsMenu
+                    optionsMenu(director: director)
                     closeButton
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -507,8 +524,20 @@ struct MotionLyricsModeView: View {
     }
 
     /// A new edit of the song, and how much the motion moves, turns and flashes.
-    private var optionsMenu: some View {
-        Menu {
+    private func optionsMenu(director: String?) -> some View {
+        let usesAI = motionDirection == "ai" && director != nil
+        return Menu {
+            Section {
+                Toggle(isOn: Binding(get: { usesAI }, set: { motionDirection = $0 ? "ai" : "local" })) {
+                    Text(settings.t("motion.direction_ai"))
+                }
+                .disabled(director == nil)
+                .accessibilityIdentifier("motion.direction")
+                if !usesAI {
+                    Text(settings.t("motion.direction_builtin"))
+                }
+                Text(director ?? settings.t("motion.direction_provider_required"))
+            }
             Button {
                 retake += 1
                 showControls()
@@ -559,8 +588,13 @@ struct MotionLyricsModeView: View {
     }
 
     private var bridge: MotionLyricsWebView.Bridge {
-        MotionLyricsWebView.Bridge(
-            direct: { prompt in try await model.requestMotionDirection(prompt: prompt) },
+        let direction = $motionDirection
+        return MotionLyricsWebView.Bridge(
+            direct: { prompt in
+                // The preference updates before SwiftUI refreshes the web view.
+                guard direction.wrappedValue == "ai" else { throw CancellationError() }
+                return try await model.requestMotionDirection(prompt: prompt)
+            },
             cached: { key in await model.cachedMotionDirection(key) },
             store: { key, value in model.storeMotionDirection(key, value: value) },
             eligible: { uri, playable in

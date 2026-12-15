@@ -1198,15 +1198,26 @@ final class AppViewModel: ObservableObject {
         return max(0, position + Double(spotifyDJLyricsOffsetMs) + Double(globalOffsetMs + trackOffsetMs + bluetoothOffsetMs))
     }
 
-    /// An AI provider that answers prompts is set up (the translation-only ones cannot direct).
-    var motionDirectionAvailable: Bool {
+    /// Show the models in request order, including any OpenAI-compatible fallbacks.
+    var motionDirector: String? {
         let snapshot = settings.snapshot
-        return !snapshot.provider.translationOnly && snapshot.hasApiKey && snapshot.hasModel
+        guard !snapshot.provider.translationOnly && snapshot.hasApiKey && snapshot.hasModel else { return nil }
+        var seen = Set<String>()
+        let models = snapshot.openAIConnectionSnapshots.compactMap { connection -> String? in
+            let model = connection.model.trimmed
+            let hasKey = connection.provider.id == "chatgpt" ? !connection.apiKeys.trimmed.isEmpty : connection.hasApiKey
+            return hasKey && !model.isEmpty && seen.insert(model).inserted ? model : nil
+        }
+        guard !models.isEmpty else { return nil }
+        return snapshot.provider.label + " · " + models.joined(separator: ", ")
     }
 
     /// The provider's raw answer to the motion lyrics page's direction prompt.
     func requestMotionDirection(prompt: String) async throws -> String {
         let snapshot = settings.snapshot
+        guard !snapshot.provider.translationOnly && snapshot.hasApiKey && snapshot.hasModel else {
+            throw CancellationError()
+        }
         appendLog("motion lyrics: asking \(snapshot.provider.label) for a direction")
         do {
             return try await aiRepository.motionDirection(prompt: prompt, settings: snapshot)

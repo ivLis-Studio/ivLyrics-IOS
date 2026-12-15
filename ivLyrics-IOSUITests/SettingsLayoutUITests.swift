@@ -475,6 +475,23 @@ final class SettingsLayoutUITests: XCTestCase {
         capture("providers-light")
     }
 
+    func testCurrentTrackSettingsInBothThemes() {
+        for theme in ["light", "dark"] {
+            launch(tab: "current_track", theme: theme, videoShareFixture: true)
+            let language = app.buttons["lyrics.menu.tab.language"]
+            assertTouchTarget(language)
+            capture("current-track-language-\(theme)")
+
+            let sync = app.buttons["lyrics.menu.tab.sync"]
+            assertTouchTarget(sync)
+            sync.tap()
+            XCTAssertTrue(app.staticTexts["Global Sync Offset"].waitForExistence(timeout: 5))
+            XCTAssertTrue(sync.isSelected)
+            capture("current-track-sync-\(theme)")
+            app.terminate()
+        }
+    }
+
     func testLrclibEndpointValidationPersistenceAndClear() {
         launch()
         let providers = app.buttons["settings.menu.providers"]
