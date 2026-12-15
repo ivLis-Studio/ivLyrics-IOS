@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-motion-build="9bd4b9cb25b744ea">
+<html lang="en" data-motion-build="b2e886a026c54d63">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -169,12 +169,24 @@ SOFTWARE.
   opacity: var(--lg, 0.3);
 }
 
-/* Outlines drawn round the letters' shape by an SVG filter (MotionLyrics.js,
-   createOutlines; desktop): the text is filled and the filter hollows it, so
-   contours that overlap inside a letter draw no lines. A waiting line's
-   outline is drawn once into a layer of its own; only its opacity changes. */
+/* Outlines drawn round the letters' shape by an SVG filter (motionDomEffects.mjs,
+   createOutlines and outlineHolder): the text is filled in the outline's colour
+   inside a child the filter hollows, so contours that overlap inside a letter
+   draw no lines. The child has no stroke or shadow of its own (they would be
+   hollowed too); movement and fading belong to its parent. The colour is
+   opaque and its alpha (--iv-motion-ring-alpha) applies after the filter: a
+   see-through fill would leave the letters' insides partly filled. */
+.ivlyrics-motion-shape {
+  filter: var(--iv-motion-ring);
+  opacity: var(--iv-motion-ring-alpha, 1);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+/* A waiting line's outline is drawn once into a layer of its own; only its opacity changes. */
 .ivlyrics-motion-ghost.is-shaped {
-  color: rgba(255, 255, 255, 0.92);
+  color: #fff;
+  --iv-motion-ring-alpha: 0.92;
   -webkit-text-stroke: 0;
   will-change: opacity;
   backface-visibility: hidden;
@@ -290,6 +302,19 @@ SOFTWARE.
   color: transparent;
   -webkit-text-stroke: max(1.5px, 0.045em) var(--iv-motion-accent, #ff5ca0);
   text-shadow: none;
+}
+
+/* The hollow accents drawn by the filter (outlineHolder): the letters are filled inside the outline's child.
+   The word throbs, flies and fades as a layer of its own, so the outline is drawn once. */
+.accent-outline .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped,
+.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped {
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  will-change: transform, opacity;
+}
+
+.accent-outline .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped {
+  color: var(--iv-motion-accent, #ff5ca0);
 }
 
 /* Neon: white letters in a glow of the accent colour (the engine throbs them with the beat). */
@@ -423,6 +448,12 @@ SOFTWARE.
   transform: translate(calc(var(--b, 0) * var(--k, 1) * 0.085em), calc(var(--b, 0) * var(--k, 1) * 0.11em));
 }
 
+.ivlyrics-motion-trail.is-shaped {
+  color: var(--iv-motion-accent, #ff5ca0);
+  -webkit-text-stroke: 0;
+  will-change: transform, opacity;
+}
+
 /* Spectrum: the copies are filled, in the accent colours and white, fanned out behind the word. */
 .accent-spectrum .ivlyrics-motion-trail {
   -webkit-text-stroke: 0;
@@ -454,6 +485,19 @@ SOFTWARE.
     0 0 0.7em color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 70%, transparent);
 }
 
+/* Drawn by the filter, the tube glows from the outline itself (the same glow as the stroke's shadows). */
+.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped {
+  color: color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 45%, #fff);
+}
+
+.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped > .ivlyrics-motion-shape {
+  filter:
+    var(--iv-motion-ring)
+    drop-shadow(0 0 0.08em var(--iv-motion-accent, #ff5ca0))
+    drop-shadow(0 0 0.28em var(--iv-motion-accent, #ff5ca0))
+    drop-shadow(0 0 0.7em color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 70%, transparent));
+}
+
 /* Chrome: polished metal letters with a light sweeping across them (painted through the letters like the gradient). */
 @keyframes ivlyrics-motion-sheen {
   from { background-position: 0 0, 180% 0; }
@@ -480,6 +524,27 @@ SOFTWARE.
 
 .accent-chrome .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.has-letters {
   text-shadow: none;
+}
+
+.ivlyrics-motion-stage .ivlyrics-motion-board .ivlyrics-motion-word.has-source-color .ivlyrics-motion-solid {
+  color: var(--iv-motion-source-color, #fff);
+  -webkit-text-stroke: clamp(0.8px, 0.022em, 2.5px) #101016;
+  paint-order: stroke fill;
+  text-shadow: 0 0.04em 0.18em #101016, 0 0 0.35em rgb(0 0 0 / var(--halo));
+}
+
+.ivlyrics-motion-board:is(.accent-gradient, .accent-chrome) .ivlyrics-motion-word.is-emph.has-source-color
+  :is(.ivlyrics-motion-solid:not(.has-letters), .ivlyrics-motion-char) {
+  margin: 0;
+  padding: 0;
+  background-image: none;
+  color: var(--iv-motion-source-color, #fff);
+  filter: none;
+  animation: none;
+}
+
+.ivlyrics-motion-stage.is-lite .ivlyrics-motion-board .ivlyrics-motion-word.has-source-color .ivlyrics-motion-solid {
+  text-shadow: 0 0.04em 0.16em #101016;
 }
 
 /* A seal's outer ring is dashed. */
@@ -535,7 +600,8 @@ SOFTWARE.
 
 .ivlyrics-motion-fill.is-shaped,
 .ivlyrics-motion-echo.is-shaped {
-  color: rgba(255, 255, 255, 0.9);
+  color: #fff;
+  --iv-motion-ring-alpha: 0.9;
   -webkit-text-stroke: 0;
 }
 
@@ -615,6 +681,54 @@ SOFTWARE.
   -webkit-text-stroke: max(1.5px, 0.012em) rgba(255, 255, 255, 0.9);
   opacity: 0;
   transform-origin: 0 0;
+}
+
+/* Large SVG morphology surfaces can be rasterized again as the camera zooms.
+   Where text masks are available, offset sharp shadows supply the outline.
+   XOR removes the filled glyphs from the mask, including overlapping contours. */
+@supports ((-webkit-mask-clip: text) and (-webkit-mask-composite: xor)) {
+  .has-text-outline-mask .ivlyrics-motion-fill.is-shaped {
+    --iv-motion-mask-spread: max(1px, 0.02em);
+  }
+
+  .has-text-outline-mask .ivlyrics-motion-echo.is-shaped {
+    --iv-motion-mask-spread: max(1.5px, 0.012em);
+  }
+
+  .has-text-outline-mask .ivlyrics-motion-scene-row.is-outline.is-shaped {
+    --iv-motion-mask-spread: 1.5px;
+  }
+
+  .has-text-outline-mask .ivlyrics-motion-scene-digits.is-outline.is-shaped {
+    --iv-motion-mask-spread: 2px;
+  }
+
+  .has-text-outline-mask :is(.ivlyrics-motion-fill, .ivlyrics-motion-echo,
+      .ivlyrics-motion-scene-row.is-outline, .ivlyrics-motion-scene-digits.is-outline).is-shaped > .ivlyrics-motion-shape {
+    --spread: var(--iv-motion-mask-spread);
+    --half: calc(var(--spread) * 0.5);
+    --diagonal: calc(var(--spread) * 0.866);
+    filter: none;
+    -webkit-text-fill-color: transparent;
+    -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+    -webkit-mask-clip: border-box, text;
+    -webkit-mask-composite: xor;
+    padding: var(--spread);
+    margin: calc(-1 * var(--spread));
+    text-shadow:
+      var(--spread) 0 currentColor,
+      var(--diagonal) var(--half) currentColor,
+      var(--half) var(--diagonal) currentColor,
+      0 var(--spread) currentColor,
+      calc(-1 * var(--half)) var(--diagonal) currentColor,
+      calc(-1 * var(--diagonal)) var(--half) currentColor,
+      calc(-1 * var(--spread)) 0 currentColor,
+      calc(-1 * var(--diagonal)) calc(-1 * var(--half)) currentColor,
+      calc(-1 * var(--half)) calc(-1 * var(--diagonal)) currentColor,
+      0 calc(-1 * var(--spread)) currentColor,
+      var(--half) calc(-1 * var(--diagonal)) currentColor,
+      var(--diagonal) calc(-1 * var(--half)) currentColor;
+  }
 }
 
 /* A colour panel that sweeps across the screen on panel cuts. */
@@ -957,6 +1071,12 @@ SOFTWARE.
   -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.75);
 }
 
+.ivlyrics-motion-scene-row.is-outline.is-shaped {
+  color: #fff;
+  --iv-motion-ring-alpha: 0.75;
+  -webkit-text-stroke: 0;
+}
+
 .ivlyrics-motion-scene-row.is-fill {
   color: color-mix(in srgb, var(--iv-motion-accent, #fff) 55%, transparent);
 }
@@ -1064,6 +1184,12 @@ SOFTWARE.
 .ivlyrics-motion-scene-digits.is-outline {
   color: transparent;
   -webkit-text-stroke: 2px rgba(255, 255, 255, 0.85);
+}
+
+.ivlyrics-motion-scene-digits.is-outline.is-shaped {
+  color: #fff;
+  --iv-motion-ring-alpha: 0.85;
+  -webkit-text-stroke: 0;
 }
 
 .ivlyrics-motion-scene-digits.is-fill {
@@ -1227,9 +1353,6 @@ body {
 	const hooks = root.preactHooks;
 	const document = root.document;
 	const now = () => root.performance.now();
-
-	// Outlines keep the plain text stroke here: the filtered outlines each take a layer of their own (motionDomEffects.mjs, createOutlines).
-	root.ivLyricsMotionConfig = Object.freeze({ ...root.ivLyricsMotionConfig, shapedOutlines: false });
 
 	// An AI direction of a long song can take a while; the built-in direction plays meanwhile.
 	const AI_TIMEOUT_MS = 180000;
@@ -2181,10 +2304,11 @@ body {
   var cameraMoodOf = /* @__PURE__ */ __name((plan) => MOODS[normalizeMotionMood(plan?.mood)], "cameraMoodOf");
   var cameraFeelOf = /* @__PURE__ */ __name((plan) => plan?.feel || TEMPO_FEEL[normalizeMotionTempo(plan?.tempo)], "cameraFeelOf");
   var INTENSITY = Object.freeze({
-    calm: { swing: 0.55, drift: 0.7, shake: 0.45, sway: 0.7, spin: 0.7, dutch: 0.5 },
-    normal: { swing: 1, drift: 1, shake: 1, sway: 1, spin: 1, dutch: 1 },
-    wild: { swing: 1.3, drift: 1.25, shake: 1.35, sway: 1.2, spin: 1.3, dutch: 1.4 }
+    calm: { swing: 0.55, drift: 0.7, shake: 0.45, sway: 0.7, spin: 0.7, dutch: 0.5, punch: 0.5 },
+    normal: { swing: 1, drift: 1, shake: 1, sway: 1, spin: 1, dutch: 1, punch: 1 },
+    wild: { swing: 1.3, drift: 1.25, shake: 1.35, sway: 1.2, spin: 1.3, dutch: 1.4, punch: 1.35 }
   });
+  var MOTION_INTENSITIES = Object.freeze(Object.keys(INTENSITY));
   var TURNS = Object.freeze({ full: 1, gentle: 0.4, off: 0 });
   var comfortOf = /* @__PURE__ */ __name((value) => ({
     intensity: normalizePreset(value?.intensity, INTENSITY, "normal"),
@@ -2233,9 +2357,49 @@ body {
       sway: base.sway * scale.sway,
       spin: base.spin * scale.spin,
       swing: base.swing * scale.swing,
+      punch: scale.punch,
       turn: TURNS[rotation]
     };
   }, "feelFor");
+
+  // src/features/motion/motionBoardGeometry.mjs
+  var rotatedExtent = /* @__PURE__ */ __name((block, rot) => {
+    const radians = rot * Math.PI / 180;
+    const cos = Math.abs(Math.cos(radians));
+    const sin = Math.abs(Math.sin(radians));
+    return { w: block.width * cos + block.height * sin, h: block.width * sin + block.height * cos };
+  }, "rotatedExtent");
+  var extentOf = /* @__PURE__ */ __name((boxes) => {
+    const left = Math.min(...boxes.map((box) => box.x - box.w / 2));
+    const right = Math.max(...boxes.map((box) => box.x + box.w / 2));
+    const top = Math.min(...boxes.map((box) => box.y - box.h / 2));
+    const bottom = Math.max(...boxes.map((box) => box.y + box.h / 2));
+    return { cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top };
+  }, "extentOf");
+  var boxesOf = /* @__PURE__ */ __name((places) => places.map((place) => ({ ...rotatedExtent(place.block, place.rot), x: place.x, y: place.y })), "boxesOf");
+  var centerPlaces = /* @__PURE__ */ __name((places) => {
+    const extent = extentOf(boxesOf(places));
+    places.forEach((place) => {
+      place.x -= extent.cx;
+      place.y -= extent.cy;
+    });
+  }, "centerPlaces");
+  var cornersOf = /* @__PURE__ */ __name((place) => {
+    const halfWidth = place.block.width / 2;
+    const halfHeight = place.block.height / 2;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+      const point = rotate2d(sx * halfWidth, sy * halfHeight, place.rot);
+      return { x: place.x + point.x, y: place.y + point.y };
+    });
+  }, "cornersOf");
+  var lightFor = /* @__PURE__ */ __name((look, line) => look.light && look.emph(line).size > 0, "lightFor");
+  var blockOptions = /* @__PURE__ */ __name((look, line, extra) => ({ emph: look.emph(line), type: look.type, serif: look.serif, upper: look.upper, accent: look.accent, light: lightFor(look, line), ...extra }), "blockOptions");
+  var boostOf = /* @__PURE__ */ __name((line) => line.chars <= 4 ? 1.36 : line.chars <= 8 ? 1.16 : 1, "boostOf");
+  var frameX = /* @__PURE__ */ __name((place, ctx, follow) => {
+    const slack = ctx.W * 0.46 - place.block.width / 2;
+    const x = place.x * follow;
+    return slack > 0 ? clamp(x, place.x - slack, place.x + slack) : place.x;
+  }, "frameX");
 
   // src/features/motion/MotionLyricsShapes.mjs
   var stroke = /* @__PURE__ */ __name((d) => ({ d, mode: "stroke" }), "stroke");
@@ -2571,283 +2735,603 @@ body {
     maxLines: { ...MAX_LINES }
   }), "vocabulary");
 
-  // src/features/motion/motionCamera.mjs
-  var SHARE_RETURN_MS = 520;
-  var REST_RETURN_MS = 700;
-  var OUTRO_DRIFT_MS = 16e3;
-  var CUBIC_MOVES = /* @__PURE__ */ new Set(["push", "pull", "through", "orbit", "tumble", "crane", "swoop", "corkscrew", "hop"]);
-  var FORWARD = Object.freeze({ x: 0, y: 0, z: -1 });
-  var lineIndexAt = /* @__PURE__ */ __name((plan, time) => {
-    const lines = plan?.lines || [];
-    let low = 0;
-    let high = lines.length;
-    while (low < high) {
-      const middle = low + high >>> 1;
-      if (lines[middle].arrive <= time) low = middle + 1;
-      else high = middle;
-    }
-    return low - 1;
-  }, "lineIndexAt");
-  var progressAt = /* @__PURE__ */ __name((plan, time, index = lineIndexAt(plan, time)) => {
-    const lines = plan?.lines || [];
-    if (!lines.length) return -1;
-    if (index < 0) return -1 + clamp01((time - (lines[0].arrive - CAMERA_INTRO_MS)) / CAMERA_INTRO_MS);
-    const line = lines[index];
-    const next = lines[index + 1];
-    if (next && time > line.leave) return index + clamp01((time - line.leave) / Math.max(1, next.arrive - line.leave));
-    return index;
-  }, "progressAt");
-  var mixPose = /* @__PURE__ */ __name((from, to, amount) => ({
-    x: lerp(from.x, to.x, amount),
-    y: lerp(from.y, to.y, amount),
-    z: lerp(from.z, to.z, amount),
-    roll: lerp(from.roll, to.roll, amount),
-    // The turn that faces a line on a drum (zero on flat boards).
-    yaw: lerp(from.yaw || 0, to.yaw || 0, amount),
-    pitch: lerp(from.pitch || 0, to.pitch || 0, amount),
-    faceYaw: lerp(from.faceYaw || 0, to.faceYaw || 0, amount),
-    facePitch: lerp(from.facePitch || 0, to.facePitch || 0, amount)
-  }), "mixPose");
-  var holdPose = /* @__PURE__ */ __name((plan, index, time) => {
-    const line = plan.lines[index];
-    const camera = line.camera;
-    const end = Number.isFinite(line.leave) ? line.leave : line.end + 3200;
-    const life = clamp01((time - line.arrive) / Math.max(1, end - line.arrive));
-    const ease = easeInOutSine(life);
-    const push = (line.drift?.z || 0) * ease;
-    const into = camera.push || FORWARD;
-    let pose = {
-      x: camera.x + into.x * push,
-      y: camera.y + into.y * push,
-      z: camera.z + into.z * push,
-      roll: camera.roll + (line.drift?.roll || 0) * (life - 0.5),
-      yaw: camera.yaw || 0,
-      pitch: camera.pitch || 0,
-      faceYaw: camera.yaw || 0,
-      facePitch: camera.pitch || 0
-    };
-    if (line.share && time < line.share.until + SHARE_RETURN_MS) {
-      pose = mixPose(line.share.pose, pose, easeInOutCubic(clamp01((time - line.share.until) / SHARE_RETURN_MS)));
-    }
-    if (line.reveal && time > line.reveal.start) {
-      const amount = easeInOutCubic(clamp01((time - line.reveal.start) / Math.max(1, Math.min(1700, line.reveal.end - line.reveal.start))));
-      pose = mixPose(pose, line.reveal.pose, amount);
-    }
-    if (line.rest && time > line.rest.start) {
-      const rest = line.rest;
-      const until = Number.isFinite(line.leave) ? line.leave : rest.start + OUTRO_DRIFT_MS;
-      const k = clamp01((time - rest.start) / Math.max(1, until - rest.start));
-      const swell = Math.sin(Math.PI * k);
-      pose.roll += rest.roll * easeInOutSine(k);
-      pose.yaw += rest.yaw * swell;
-      pose.pitch += rest.pitch * swell;
-      pose.dolly = -rest.zoom * swell;
-    }
-    if (!Number.isFinite(line.leave) && time > line.outro) pose.z += 700 * easeInOutCubic(clamp01((time - line.outro) / 4200));
-    return pose;
-  }, "holdPose");
-  var recentEvent = /* @__PURE__ */ __name((events, time, window2) => {
-    if (!events?.length) return null;
-    let low = 0;
-    let high = events.length;
-    while (low < high) {
-      const middle = low + high >>> 1;
-      if (events[middle].time <= time) low = middle + 1;
-      else high = middle;
-    }
-    const event = events[low - 1];
-    return event && time - event.time < window2 ? { ...event, since: time - event.time } : null;
-  }, "recentEvent");
-  var beatAt = /* @__PURE__ */ __name((pulses, time) => {
-    if (!pulses?.times?.length) return null;
-    const times = pulses.times;
-    let low = 0;
-    let high = times.length;
-    while (low < high) {
-      const middle = low + high >>> 1;
-      if (times[middle] <= time) low = middle + 1;
-      else high = middle;
-    }
-    const index = low - 1;
-    if (index < 0 || time - times[index] > 450) return null;
-    return { index, since: time - times[index], strength: pulses.strengths[index] || 0 };
-  }, "beatAt");
-  var movePose = /* @__PURE__ */ __name((plan, index, time) => {
-    const line = plan.lines[index];
-    const next = plan.lines[index + 1];
-    const move = line.move;
-    const u = clamp01((time - line.leave) / Math.max(1, next.arrive - line.leave));
-    const from = holdPose(plan, index, line.leave);
-    const to = holdPose(plan, index + 1, next.arrive);
-    const type = move.type;
-    if (type === "cut" || type === "panel") {
-      const pose2 = time >= move.cutAt ? to : from;
-      return { ...pose2, dolly: 0, sway: null, u };
-    }
-    let eased;
-    if (type === "line") eased = easeInOutQuart(u);
-    else if (type === "whip") eased = easeInOutExpo(u);
-    else if (DISSOLVE_ENTERS.has(type) || type === "drift") eased = easeInOutSine(u);
-    else if (CUBIC_MOVES.has(type)) eased = easeInOutCubic(u);
-    else eased = easeInOutExpo(u);
-    const pose = mixPose(from, to, eased);
-    if (type === "through" && move.waypoint) {
-      const half = u < 0.5 ? easeInOutCubic(u / 0.5) : easeInOutCubic((u - 0.5) / 0.5);
-      const a = u < 0.5 ? from : move.waypoint;
-      const b = u < 0.5 ? move.waypoint : to;
-      pose.x = lerp(a.x, b.x, half);
-      pose.y = lerp(a.y, b.y, half);
-    }
-    const rollEase = type === "line" ? eased : DISSOLVE_ENTERS.has(type) || type === "drift" ? easeInOutSine(u) : type === "corkscrew" ? easeInOutCubic(u) : easeInOutQuint(u);
-    pose.roll = lerp(from.roll, to.roll + move.extraRoll, rollEase);
-    const dolly = move.arc * Math.sin(Math.PI * u);
-    pose.z += dolly;
-    const bell = Math.sin(Math.PI * clamp01(type === "whip" ? u : easeInOutSine(u)));
-    return {
-      ...pose,
-      yaw: pose.yaw + move.swing.yaw * bell,
-      pitch: pose.pitch + move.swing.pitch * bell,
-      dolly,
-      sway: { u, dx: to.x - from.x, dy: to.y - from.y, board: type !== "line", whip: type === "whip" },
-      u
-    };
-  }, "movePose");
-  var cameraPose = /* @__PURE__ */ __name((plan, time, pulses = plan?.pulses, index = lineIndexAt(plan, time)) => {
-    const lines = plan?.lines || [];
-    if (!lines.length) return { x: 0, y: 0, z: 0, roll: 0, yaw: 0, pitch: 0, dolly: 0, sway: null, beat: 0 };
-    let pose;
-    const first = lines[0];
-    if (time < first.arrive) {
-      const target = holdPose(plan, 0, first.arrive);
-      const start = { ...target, z: target.z + 900, roll: target.roll - 10 };
-      const amount = easeInOutCubic(clamp01((time - (first.arrive - CAMERA_INTRO_MS)) / CAMERA_INTRO_MS));
-      pose = { ...mixPose(start, target, amount), dolly: 900 * (1 - amount), sway: null };
-      pose.yaw += 24 * (1 - amount);
-      pose.pitch -= 10 * (1 - amount);
-    } else {
-      const line = lines[index];
-      const next = lines[index + 1];
-      if (next && time > line.leave) {
-        pose = movePose(plan, index, time);
-      } else {
-        pose = { dolly: 0, sway: null, ...holdPose(plan, index, time) };
-        const previous = lines[index - 1];
-        const since = time - line.arrive;
-        if (previous && since >= 0 && since < 700 && !["cut", "panel", "fade", "iris", "open"].includes(previous.move?.type)) {
-          const k = since / 700;
-          const spring = Math.sin(k * Math.PI * 2.2) * Math.exp(-k * 4.5);
-          const dx = line.camera.x - previous.camera.x;
-          const dy = line.camera.y - previous.camera.y;
-          const distance = Math.hypot(dx, dy) || 1;
-          const push = Math.min(34, distance * 0.02) * spring;
-          pose.x += dx / distance * push;
-          pose.y += dy / distance * push;
-          pose.roll += clamp((line.camera.roll - previous.camera.roll) * 0.04, -3.5, 3.5) * spring;
-          pose.yaw -= (previous.move?.swing?.yaw || 0) * 0.08 * spring;
-          pose.pitch -= (previous.move?.swing?.pitch || 0) * 0.08 * spring;
-        }
+  // src/features/motion/motionTypeEffects.mjs
+  var PEEK_MS = 700;
+  var PEEK_GHOST = 0.3;
+  var SINGING_GHOST = 0.3;
+  var ECHO_SOLID = 0.42;
+  var ECHO_DIM_MS = 280;
+  var EXIT_MS = 560;
+  var PREVIEW_LAYOUTS = /* @__PURE__ */ new Set(["reel", "carousel", "wordwall", "tunnel", "crawl", "constellation", "grid"]);
+  var EXIT_NAMES = /* @__PURE__ */ new Set([
+    "fade",
+    "rise",
+    "fall",
+    "scatter",
+    "shrink",
+    "sweep",
+    "blur",
+    "wipe",
+    "flip",
+    "stretch",
+    "glitch",
+    "drip",
+    "sink",
+    "shut",
+    "zoom",
+    "twist",
+    "dash",
+    "hinge",
+    "crumble",
+    "dissolve",
+    "erase",
+    "burst",
+    "evaporate",
+    "tumble",
+    "scramble"
+  ]);
+  var LETTER_EXITS = Object.freeze({ crumble: "fall", dissolve: "blur", erase: "wipe", burst: "scatter", evaporate: "rise", tumble: "flip", scramble: "glitch" });
+  var EXIT_LENGTH = Object.freeze({ crumble: 1.35, dissolve: 1.3, erase: 1.05, burst: 1.15, evaporate: 1.4, tumble: 1.3, scramble: 1.25, hinge: 1.3, zoom: 0.85, dash: 0.8 });
+  var HOLD_NAMES = /* @__PURE__ */ new Set(["still", "grow", "drift", "float", "lean", "breathe", "push", "wobble", "swivel"]);
+  var levelAt = /* @__PURE__ */ __name((stops, distance) => {
+    if (distance <= stops[0][0]) return stops[0][1];
+    for (let index = 1; index < stops.length; index += 1) {
+      const [position, value] = stops[index];
+      if (distance <= position) {
+        const [previousPosition, previousValue] = stops[index - 1];
+        return lerp(previousValue, value, (distance - previousPosition) / (position - previousPosition));
       }
     }
-    const mood = cameraMoodOf(plan);
-    const feel = cameraFeelOf(plan);
-    const shake = mood.shake * feel.shake;
-    let shakeX = (Math.sin(time * 71e-5 + 1.3) * 0.6 + Math.sin(time * 153e-5 + 0.4) * 0.4) * 5 * shake;
-    let shakeY = (Math.sin(time * 63e-5 + 2.1) * 0.6 + Math.sin(time * 117e-5) * 0.4) * 4 * shake;
-    pose.roll += Math.sin(time * 43e-5 + 0.7) * 0.32 * shake;
-    pose.yaw += Math.sin(time * 29e-5 + 0.3) * 2.2 * feel.sway;
-    pose.pitch += Math.sin(time * 23e-5 + 1.9) * 1.5 * feel.sway;
-    const slam = recentEvent(plan.slams, time, 220);
-    if (slam) {
-      const k = 1 - slam.since / 220;
-      shakeX += Math.sin(slam.since * 0.11) * slam.strength * k;
-      shakeY += Math.cos(slam.since * 0.13) * slam.strength * k * 0.7;
-      pose.roll += Math.sin(slam.since * 0.08) * 0.09 * slam.strength * k;
+    return stops[stops.length - 1][1];
+  }, "levelAt");
+  var GHOST_STOPS = [[-2, 0.2], [-1, 0.3], [0, 0.56], [1, 0.34], [2, 0.24], [3, 0.16]];
+  var SOLID_STOPS = [[0, 1], [1, 0.5], [2, 0.32], [3, 0.2]];
+  var lineLevels = /* @__PURE__ */ __name((distance) => ({ ghost: levelAt(GHOST_STOPS, distance), solid: levelAt(SOLID_STOPS, distance) }), "lineLevels");
+  var FX_DURATION = Object.freeze({
+    pop: 380,
+    slide: 420,
+    rise: 440,
+    slam: 230,
+    flip: 480,
+    blur: 560,
+    wipe: 520,
+    glitch: 340,
+    spin: 560,
+    zoom: 480,
+    lift: 620,
+    swing: 640,
+    smear: 360,
+    door: 620,
+    glide: 760,
+    skew: 500,
+    open: 560,
+    shutter: 460,
+    brush: 640,
+    type: 1,
+    assemble: 1,
+    drop: 1,
+    wave: 1,
+    track: 1,
+    bounce: 1,
+    flicker: 1,
+    cascade: 1,
+    ripple: 1,
+    swirl: 1,
+    rain: 1,
+    decode: 1
+  });
+  var CHAR_FX = /* @__PURE__ */ new Set(["type", "assemble", "drop", "wave", "track", "bounce", "flicker", "cascade", "ripple", "swirl", "rain", "decode"]);
+  var READS_AFTER = Object.freeze({ brush: 280, wipe: 230, open: 210, glide: 200, blur: 200, shutter: 170, door: 160, lift: 150, spin: 150, flip: 130, swing: 120, skew: 110 });
+  var fxPaceOf = /* @__PURE__ */ __name((pace) => clamp(Number(pace) || 1, 0.75, 1.5), "fxPaceOf");
+  var wordEntrance = /* @__PURE__ */ __name((fx, word, time, pace = 1) => {
+    const duration = fx === "stretch" ? clamp(word.end - word.start, 280, 1400) : (FX_DURATION[fx] || 380) * fxPaceOf(pace);
+    const lead = fx === "slam" ? 20 : fx === "zoom" || fx === "blur" || fx === "glide" ? 90 : fx === "lift" || fx === "door" ? 70 : 50;
+    return clamp01((time - (word.start - lead)) / duration);
+  }, "wordEntrance");
+  var SETTLED = Object.freeze({ opacity: 1, transform: "none", filter: "", clip: "", shadow: "" });
+  var HIDDEN = Object.freeze({ opacity: 0, transform: "none", filter: "", clip: "", shadow: "" });
+  var frame = /* @__PURE__ */ __name((values) => ({ filter: "", clip: "", shadow: "", ...values }), "frame");
+  var SPILL_EM = 0.6;
+  var SPILL = "-" + SPILL_EM + "em";
+  var solidFrame = /* @__PURE__ */ __name((fx, progress, seed = 0, rtl = false) => {
+    if (progress <= 0) return HIDDEN;
+    if (progress >= 1 || CHAR_FX.has(fx)) return SETTLED;
+    switch (fx) {
+      case "slide": {
+        const k = easeOutExpo(progress);
+        const side = rtl ? -1 : 1;
+        return frame({ opacity: clamp01(progress * 2.5), transform: "translateX(" + round((1 - k) * -0.55 * side, 3) + "em) skewX(" + round((1 - k) * -14 * side, 1) + "deg)" });
+      }
+      case "rise": {
+        const k = easeOutCubic(progress);
+        return frame({ opacity: clamp01(progress * 2), transform: "translateY(" + round((1 - k) * 0.42, 3) + "em)" });
+      }
+      case "slam": {
+        const k = easeOutCubic(progress);
+        return frame({ opacity: clamp01(progress * 3), transform: "scale(" + round(1 + (1 - k) * 0.32, 3) + ")" });
+      }
+      case "stretch": {
+        const k = easeOutCubic(progress);
+        return frame({ opacity: clamp01(progress * 5), transform: "scale(" + round(0.5 + 0.5 * k, 3) + "," + round(1.18 - 0.18 * k, 3) + ")" });
+      }
+      case "flip": {
+        const k = easeOutBack(progress);
+        return frame({ opacity: clamp01(progress * 2.2), transform: "perspective(5em) rotateX(" + round((1 - k) * 88, 1) + "deg)" });
+      }
+      case "spin": {
+        const k = easeOutBack(progress);
+        return frame({ opacity: clamp01(progress * 2.4), transform: "perspective(6em) rotateY(" + round((1 - k) * -250, 1) + "deg) scale(" + round(0.8 + 0.2 * easeOutCubic(progress), 3) + ")" });
+      }
+      case "blur": {
+        const k = easeOutCubic(progress);
+        const blur = (1 - k) * 16;
+        return frame({ opacity: clamp01(progress * 1.8), transform: "scale(" + round(1.14 - 0.14 * k, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
+      }
+      case "zoom": {
+        const k = easeOutExpo(progress);
+        const blur = (1 - k) * 7;
+        return frame({ opacity: clamp01(progress * 3), transform: "scale(" + round(1 + (1 - k) * 0.48, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
+      }
+      case "wipe": {
+        const k = easeInOutCubic(progress);
+        const edge = "calc(" + round((1 - k) * 100, 2) + "% + " + round(SPILL_EM * (1 - 2 * k), 3) + "em)";
+        return frame({
+          opacity: 1,
+          transform: "translateX(" + round((1 - k) * (rtl ? -0.1 : 0.1), 3) + "em)",
+          clip: rtl ? "inset(" + SPILL + " " + SPILL + " " + SPILL + " " + edge + ")" : "inset(" + SPILL + " " + edge + " " + SPILL + " " + SPILL + ")"
+        });
+      }
+      case "glitch": {
+        const bucket = Math.floor(progress * 9);
+        const random = createRandom(seed + bucket * 2654435761 >>> 0);
+        const decay = 1 - progress;
+        const off = progress < 0.12 || random() < 0.2 && progress < 0.7;
+        const split = round(0.012 + 0.07 * decay, 3);
+        return frame({
+          opacity: off ? progress < 0.12 ? 0 : 0.35 : 1,
+          transform: "translate(" + round((random() * 2 - 1) * 0.12 * decay, 3) + "em," + round((random() * 2 - 1) * 0.05 * decay, 3) + "em) skewX(" + round((random() * 2 - 1) * 18 * decay, 1) + "deg)",
+          shadow: split + "em 0 0 rgba(255, 46, 99, 0.85), " + -split + "em 0 0 rgba(46, 226, 255, 0.85)"
+        });
+      }
+      case "lift": {
+        const k = easeOutExpo(progress);
+        const depth = (1 - k) * 1.05;
+        const settle = easeInOutCubic(clamp01((progress - 0.7) / 0.3));
+        return frame({
+          opacity: clamp01(progress * 4),
+          transform: "translateY(" + round(depth, 3) + "em)",
+          clip: "inset(" + SPILL + " " + SPILL + " " + round(depth - 0.2 - SPILL_EM * settle, 3) + "em " + SPILL + ")"
+        });
+      }
+      case "swing": {
+        const k = easeOutBack(progress);
+        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
+        return frame({ opacity: clamp01(progress * 3), transform: hinge[0] + " rotate(" + round((1 - k) * (rtl ? -32 : 32), 2) + "deg) " + hinge[1] });
+      }
+      case "smear": {
+        const k = easeOutExpo(progress);
+        const side = rtl ? 1 : -1;
+        const blur = (1 - k) * 4;
+        return frame({ opacity: clamp01(progress * 3.2), transform: "translateX(" + round((1 - k) * 0.6 * side, 3) + "em) scaleX(" + round(1 + (1 - k) * 0.85, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
+      }
+      case "door": {
+        const k = easeOutCubic(progress);
+        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
+        return frame({ opacity: clamp01(progress * 2.6), transform: "perspective(7em) " + hinge[0] + " rotateY(" + round((1 - k) * (rtl ? 86 : -86), 1) + "deg) " + hinge[1] });
+      }
+      case "glide": {
+        const k = easeOutQuint(progress);
+        return frame({ opacity: clamp01(progress * 1.5), transform: "translateX(" + round((1 - k) * (rtl ? 0.42 : -0.42), 3) + "em)" });
+      }
+      case "skew": {
+        const k = easeOutExpo(progress);
+        return frame({ opacity: clamp01(progress * 2.4), transform: "translateY(" + round((1 - k) * 0.38, 3) + "em) skewX(" + round((1 - k) * (rtl ? 26 : -26), 1) + "deg)" });
+      }
+      case "open": {
+        const k = easeInOutCubic(progress);
+        const side = "calc(" + round((1 - k) * 50, 2) + "% - " + round(SPILL_EM * k, 3) + "em)";
+        return frame({ opacity: 1, transform: "scaleX(" + round(1.06 - 0.06 * k, 3) + ")", clip: "inset(" + SPILL + " " + side + " " + SPILL + " " + side + ")" });
+      }
+      case "shutter": {
+        const k = easeOutCubic(progress);
+        const edge = "calc(" + round((1 - k) * 50, 2) + "% - " + round(SPILL_EM * k, 3) + "em)";
+        return frame({ opacity: clamp01(progress * 4), transform: "scaleY(" + round(1.12 - 0.12 * k, 3) + ")", clip: "inset(" + edge + " " + SPILL + " " + edge + " " + SPILL + ")" });
+      }
+      case "brush": {
+        const k = easeInOutCubic(progress);
+        const lead = round(-30 + k * 160, 2);
+        const tail = round(lead - 30, 2);
+        const points = rtl ? [100 - tail + "% -0.6em", "calc(100% + 0.6em) -0.6em", "calc(100% + 0.6em) calc(100% + 0.6em)", 100 - lead + "% calc(100% + 0.6em)"] : ["-0.6em -0.6em", lead + "% -0.6em", tail + "% calc(100% + 0.6em)", "-0.6em calc(100% + 0.6em)"];
+        return frame({ opacity: 1, transform: "translateX(" + round((1 - k) * (rtl ? 0.08 : -0.08), 3) + "em)", clip: "polygon(" + points.join(",") + ")", filter: k < 0.6 ? "blur(" + round((0.6 - k) * 3, 1) + "px)" : "" });
+      }
+      default: {
+        const k = easeOutBack(progress);
+        return frame({ opacity: clamp01(progress * 2.4), transform: "scale(" + round(0.55 + 0.45 * k, 3) + ")" });
+      }
     }
-    const offset = rotate2d(shakeX, shakeY, pose.roll);
-    pose.x += offset.x;
-    pose.y += offset.y;
-    let beatAmount = 0;
-    const beat = beatAt(pulses, time);
-    if (beat) {
-      beatAmount = beat.strength * mood.punch * Math.exp(-beat.since / 150);
-      pose.z -= 46 * beat.strength * mood.punch * Math.exp(-beat.since / 130);
-      pose.roll += (beat.index % 2 ? 1 : -1) * 0.5 * beat.strength * mood.punch * Math.exp(-beat.since / 160);
+  }, "solidFrame");
+  var easeInCubic = /* @__PURE__ */ __name((t) => t * t * t, "easeInCubic");
+  var easeInQuad = /* @__PURE__ */ __name((t) => t * t, "easeInQuad");
+  var exitFrame = /* @__PURE__ */ __name((exit, k, seed = 0, rtl = false) => {
+    if (k <= 0) return SETTLED;
+    if (k >= 1) return HIDDEN;
+    const side = rtl ? -1 : 1;
+    switch (LETTER_EXITS[exit] || exit) {
+      case "rise": {
+        const e = easeOutCubic(k);
+        return frame({ opacity: 1 - k, transform: "translateY(" + round(-0.85 * e, 3) + "em)", filter: k > 0.1 ? "blur(" + round(k * 3, 1) + "px)" : "" });
+      }
+      case "fall": {
+        const e = easeInQuad(k);
+        const turn = (seed % 2 ? 1 : -1) * (8 + seed % 9);
+        return frame({ opacity: 1 - easeInCubic(k), transform: "translateY(" + round(e * 1.5, 3) + "em) rotate(" + round(turn * e, 1) + "deg)" });
+      }
+      case "scatter": {
+        const e = easeOutCubic(k);
+        const scatter = scatterOf(seed);
+        return frame({
+          opacity: 1 - k,
+          transform: "translate(" + round(scatter.x * 1.2 * e, 3) + "em," + round(scatter.y * 1.2 * e, 3) + "em) rotate(" + round(scatter.r * e, 1) + "deg) scale(" + round(1 + scatter.s * 0.6 * e, 3) + ")",
+          filter: k > 0.15 ? "blur(" + round(k * 5, 1) + "px)" : ""
+        });
+      }
+      case "shrink": {
+        const e = easeInOutCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 - 0.55 * e, 3) + ")" });
+      }
+      case "sweep": {
+        const e = easeInCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "translateX(" + round(side * 1.4 * e, 3) + "em) skewX(" + round(-side * 18 * e, 1) + "deg)" });
+      }
+      case "blur": {
+        const e = easeOutCubic(k);
+        return frame({ opacity: 1 - k, transform: "scale(" + round(1 + 0.16 * e, 3) + ")", filter: "blur(" + round(e * 14, 1) + "px)" });
+      }
+      case "wipe": {
+        const e = easeInOutCubic(k);
+        const edge = "calc(" + round(e * 100, 2) + "% + " + round(SPILL_EM * (2 * e - 1), 3) + "em)";
+        return frame({ opacity: 1, transform: "translateX(" + round(side * 0.1 * e, 3) + "em)", clip: rtl ? "inset(" + SPILL + " " + edge + " " + SPILL + " " + SPILL + ")" : "inset(" + SPILL + " " + SPILL + " " + SPILL + " " + edge + ")" });
+      }
+      case "flip": {
+        const e = easeInCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "perspective(6em) rotateX(" + round(e * 88, 1) + "deg)" });
+      }
+      case "stretch": {
+        const e = easeInCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 + 0.6 * e, 3) + "," + round(1 - 0.9 * e, 3) + ")" });
+      }
+      case "glitch": {
+        const random = createRandom(seed + Math.floor(k * 14) * 7919 >>> 0);
+        const jolt = (random() * 2 - 1) * (0.1 + k * 0.5);
+        const cut = round(random() * 70, 1);
+        return frame({
+          opacity: random() < k * 0.7 ? 0 : 1 - k * 0.6,
+          transform: "translateX(" + round(jolt, 3) + "em) skewX(" + round((random() * 2 - 1) * 24 * k, 1) + "deg)",
+          clip: "inset(" + cut + "% " + SPILL + " " + round(Math.max(0, 100 - cut - 18 - random() * 30), 1) + "% " + SPILL + ")",
+          shadow: "0.06em 0 0 rgba(255,40,90,0.7), -0.06em 0 0 rgba(40,220,255,0.7)"
+        });
+      }
+      case "drip": {
+        const e = easeInCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "translateY(" + round(e * 0.55, 3) + "em) scale(" + round(1 - 0.25 * e, 3) + "," + round(1 + 1.1 * e, 3) + ")", filter: k > 0.2 ? "blur(" + round(k * 3, 1) + "px)" : "" });
+      }
+      case "sink": {
+        const depth = easeInCubic(k) * 1.1;
+        const bottom = lerp(-SPILL_EM, depth - 0.2, clamp01(k / 0.18));
+        return frame({ opacity: 1 - clamp01((k - 0.82) / 0.18), transform: "translateY(" + round(depth, 3) + "em)", clip: "inset(" + SPILL + " " + SPILL + " " + round(bottom, 3) + "em " + SPILL + ")" });
+      }
+      case "shut": {
+        const e = easeInCubic(k);
+        const edge = "calc(" + round(e * 50, 2) + "% - " + round(SPILL_EM * (1 - e), 3) + "em)";
+        return frame({ opacity: 1 - clamp01((k - 0.78) / 0.22), transform: "scaleY(" + round(1 + 0.12 * e, 3) + ")", clip: "inset(" + edge + " " + SPILL + " " + edge + " " + SPILL + ")" });
+      }
+      case "zoom": {
+        const e = easeInCubic(k);
+        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 + 0.6 * e, 3) + ")", filter: k > 0.1 ? "blur(" + round(e * 10, 1) + "px)" : "" });
+      }
+      case "twist": {
+        const e = easeInCubic(k);
+        const turn = (seed % 2 ? 1 : -1) * 190;
+        return frame({ opacity: 1 - easeInQuad(k), transform: "rotate(" + round(turn * e, 1) + "deg) scale(" + round(1 - 0.9 * e, 3) + ")" });
+      }
+      case "dash": {
+        const e = easeInCubic(k);
+        const blur = e * 6;
+        return frame({ opacity: 1 - easeInQuad(k), transform: "translateX(" + round(side * 2.2 * e, 3) + "em) scaleX(" + round(1 + 1.3 * e, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
+      }
+      case "hinge": {
+        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
+        const turn = easeOutBack(clamp01(k / 0.55)) * 64 * side;
+        const drop = easeInQuad(clamp01((k - 0.5) / 0.5)) * 1.6;
+        return frame({ opacity: 1 - clamp01((k - 0.45) / 0.55), transform: "translateY(" + round(drop, 3) + "em) " + hinge[0] + " rotate(" + round(turn, 1) + "deg) " + hinge[1] });
+      }
+      default: {
+        const e = easeOutCubic(k);
+        return frame({ opacity: 1 - k, transform: "translateY(" + round(-0.14 * e, 3) + "em)" });
+      }
     }
-    pose.beat = beatAmount;
-    if (plan.feel?.turn === 0) pose.roll = 0;
-    return pose;
-  }, "cameraPose");
-  var boardVisibility = /* @__PURE__ */ __name((board, time) => {
-    const fadeIn = board.index && (board.enter === "cut" || board.enter === "panel" || REVEAL_ENTERS.has(board.enter)) ? 120 : board.enter === "fade" ? 650 : 450;
-    const into = easeOutCubic(clamp01((time - board.appear) / fadeIn));
-    const out = Number.isFinite(board.fadeAt) ? 1 - easeInOutCubic(clamp01((time - board.fadeAt) / Math.max(1, board.fadeEnd - board.fadeAt))) : 1;
-    let rest = 1;
-    for (const window2 of board.rests || []) {
-      if (time <= window2.start || time >= window2.end + REST_RETURN_MS) continue;
-      const away = 1 - easeInOutCubic(clamp01((time - window2.start) / REST_FADE_MS));
-      const back = easeInOutCubic(clamp01((time - window2.end) / REST_RETURN_MS));
-      rest = Math.min(rest, Math.max(away, back));
+  }, "exitFrame");
+  var exitCharFrame = /* @__PURE__ */ __name((exit, k, char, index, context = {}) => {
+    const { count = 1, seed = 0 } = context;
+    if (k <= 0) return LETTER_SETTLED;
+    if (k >= 1) return LETTER_HIDDEN;
+    const random = createRandom(seed + index * 2654435761 >>> 0);
+    const along = count > 1 ? index / (count - 1) : 0;
+    const turn = exit === "erase" ? 1 - along : exit === "dissolve" || exit === "scramble" ? random() : exit === "burst" ? random() * 0.25 : along;
+    const spread = count > 1 ? 0.55 : 0;
+    const t = clamp01((k - turn * spread) / (1 - spread));
+    if (t <= 0) return LETTER_SETTLED;
+    switch (exit) {
+      case "crumble": {
+        const e = easeInQuad(t);
+        return { opacity: 1 - easeInCubic(t), transform: "translate(" + round((random() * 2 - 1) * 0.18 * e, 3) + "em," + round(e * 1.4, 3) + "em) rotate(" + round((random() * 2 - 1) * 48 * e, 1) + "deg)" };
+      }
+      case "dissolve": {
+        const e = easeOutCubic(t);
+        return { opacity: 1 - t, transform: "translateY(" + round(-0.08 * e, 3) + "em) scale(" + round(1 + 0.3 * e, 3) + ")" };
+      }
+      case "erase": {
+        return { opacity: 1 - clamp01((t - 0.1) / 0.18), transform: "scale(" + round(1 - 0.3 * clamp01(t / 0.28), 3) + ")" };
+      }
+      case "burst": {
+        const e = easeOutCubic(t);
+        const out = count > 1 ? (index - (count - 1) / 2) / Math.max(1, (count - 1) / 2) : random() * 2 - 1;
+        return {
+          opacity: 1 - t,
+          transform: "translate(" + round((out * 1.1 + (random() * 2 - 1) * 0.35) * e, 3) + "em," + round((random() * 2 - 1) * 0.9 * e, 3) + "em) rotate(" + round((random() * 2 - 1) * 120 * e, 1) + "deg) scale(" + round(1 + 0.5 * e, 3) + ")"
+        };
+      }
+      case "evaporate": {
+        const e = easeOutCubic(t);
+        return { opacity: 1 - easeInQuad(t), transform: "translate(" + round(Math.sin(t * 5 + index) * 0.12 * e, 3) + "em," + round(-1.1 * e, 3) + "em) scale(" + round(1 + 0.18 * e, 3) + ")" };
+      }
+      case "tumble": {
+        const e = easeInCubic(t);
+        return { opacity: 1 - easeInCubic(t), transform: "perspective(4em) translateY(" + round(0.3 * e, 3) + "em) rotateX(" + round(-100 * e, 1) + "deg)" };
+      }
+      case "scramble": {
+        if (t >= 0.78) return LETTER_HIDDEN;
+        const pool = DECODE_POOLS[decodePoolOf(char?.ch || "")] || DECODE_POOLS.latin;
+        const flicker = createRandom(seed + index * 7919 + Math.floor(t * 9) * 104729 >>> 0);
+        return { opacity: 1, transform: "none", text: t < 0.08 ? void 0 : pool[Math.floor(flicker() * pool.length)] };
+      }
+      default:
+        return { opacity: 1 - t, transform: "none" };
     }
-    return into * out * rest;
-  }, "boardVisibility");
-  var restAt = /* @__PURE__ */ __name((plan, time, index = lineIndexAt(plan, time)) => {
-    const lines = plan?.lines || [];
-    if (!lines.length) return 0;
-    if (index < 0) return 1 - easeInOutCubic(clamp01((time - plan.boards[0].appear) / 900));
-    const rest = lines[index].rest;
-    if (!rest || time <= rest.start) return 0;
-    const away = easeInOutCubic(clamp01((time - rest.start) / REST_FADE_MS));
-    const back = Number.isFinite(rest.end) ? easeInOutCubic(clamp01((time - rest.end) / REST_RETURN_MS)) : 0;
-    return away * (1 - back);
-  }, "restAt");
-  var uprightAt = /* @__PURE__ */ __name((plan, time) => {
-    if (!Number.isFinite(time)) return 0;
-    let offset = 0;
-    for (const turn of plan?.uprights || []) {
-      if (turn.from > time) break;
-      offset = time >= turn.until ? turn.offsetTo : turn.offsetFrom + (turn.offsetTo - turn.offsetFrom) * easeInOutCubic(clamp01((time - turn.from) / Math.max(1, turn.until - turn.from)));
+  }, "exitCharFrame");
+  var holdFrame = /* @__PURE__ */ __name((hold, line, time, beat = 0, F = 60) => {
+    if (!hold || hold === "still" || hold === "float" || time < line.start) return "";
+    const end = Number.isFinite(line.exitAt) ? line.exitAt + line.exitSpan : line.voicesEnd + 2600;
+    const k = clamp01((time - line.start) / Math.max(1, end - line.start));
+    const side = hashString(line.text) % 2 ? 1 : -1;
+    switch (hold) {
+      case "grow":
+        return " scale(" + round(1 + 0.05 * Math.sin(k * Math.PI / 2), 4) + ")";
+      case "drift":
+        return " translateX(" + round(side * F * 0.5 * easeInOutSine(k), 1) + "px)";
+      case "lean":
+        return " rotateZ(" + round(side * 2.2 * easeInOutSine(k), 2) + "deg)";
+      case "push":
+        return " translateZ(" + round(F * 1.6 * easeInOutSine(k), 1) + "px)";
+      case "breathe": {
+        const swell = 0.018 * Math.sin((time - line.start) / 2600 * Math.PI * 2) + beat * 0.03;
+        return Math.abs(swell) < 5e-4 ? "" : " scale(" + round(1 + swell, 4) + ")";
+      }
+      case "wobble": {
+        const phase = (time - line.start) / 1300 * Math.PI * 2;
+        const fade = clamp01((time - line.start) / 500);
+        return " rotateZ(" + round(Math.sin(phase) * 2.4 * fade, 2) + "deg) skewX(" + round(Math.sin(phase * 0.5 + 1) * 5 * fade, 2) + "deg) scale(" + round(1 + beat * 0.04, 4) + "," + round(1 - beat * 0.03, 4) + ")";
+      }
+      case "swivel":
+        return " rotateY(" + round(side * 16 * Math.sin(easeInOutSine(k) * Math.PI * 1.2 - 0.6), 2) + "deg)";
+      default:
+        return "";
     }
-    return offset;
-  }, "uprightAt");
-
-  // src/features/motion/motionBoardGeometry.mjs
-  var rotatedExtent = /* @__PURE__ */ __name((block, rot) => {
-    const radians = rot * Math.PI / 180;
-    const cos = Math.abs(Math.cos(radians));
-    const sin = Math.abs(Math.sin(radians));
-    return { w: block.width * cos + block.height * sin, h: block.width * sin + block.height * cos };
-  }, "rotatedExtent");
-  var extentOf = /* @__PURE__ */ __name((boxes) => {
-    const left = Math.min(...boxes.map((box) => box.x - box.w / 2));
-    const right = Math.max(...boxes.map((box) => box.x + box.w / 2));
-    const top = Math.min(...boxes.map((box) => box.y - box.h / 2));
-    const bottom = Math.max(...boxes.map((box) => box.y + box.h / 2));
-    return { cx: (left + right) / 2, cy: (top + bottom) / 2, w: right - left, h: bottom - top };
-  }, "extentOf");
-  var boxesOf = /* @__PURE__ */ __name((places) => places.map((place) => ({ ...rotatedExtent(place.block, place.rot), x: place.x, y: place.y })), "boxesOf");
-  var centerPlaces = /* @__PURE__ */ __name((places) => {
-    const extent = extentOf(boxesOf(places));
-    places.forEach((place) => {
-      place.x -= extent.cx;
-      place.y -= extent.cy;
-    });
-  }, "centerPlaces");
-  var cornersOf = /* @__PURE__ */ __name((place) => {
-    const halfWidth = place.block.width / 2;
-    const halfHeight = place.block.height / 2;
-    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
-      const point = rotate2d(sx * halfWidth, sy * halfHeight, place.rot);
-      return { x: place.x + point.x, y: place.y + point.y };
-    });
-  }, "cornersOf");
-  var lightFor = /* @__PURE__ */ __name((look, line) => look.light && look.emph(line).size > 0, "lightFor");
-  var blockOptions = /* @__PURE__ */ __name((look, line, extra) => ({ emph: look.emph(line), type: look.type, serif: look.serif, upper: look.upper, accent: look.accent, light: lightFor(look, line), ...extra }), "blockOptions");
-  var boostOf = /* @__PURE__ */ __name((line) => line.chars <= 4 ? 1.36 : line.chars <= 8 ? 1.16 : 1, "boostOf");
-  var frameX = /* @__PURE__ */ __name((place, ctx, follow) => {
-    const slack = ctx.W * 0.46 - place.block.width / 2;
-    const x = place.x * follow;
-    return slack > 0 ? clamp(x, place.x - slack, place.x + slack) : place.x;
-  }, "frameX");
+  }, "holdFrame");
+  var sungSpan = /* @__PURE__ */ __name((line, words, count) => {
+    let left = Infinity;
+    let right = -Infinity;
+    for (let index = 0; index < Math.max(1, count) && index < line.words.length; index += 1) {
+      const word = words[index];
+      left = Math.min(left, word.x - word.width / 2);
+      right = Math.max(right, word.x + word.width / 2);
+    }
+    return { width: right - left, center: (left + right) / 2 };
+  }, "sungSpan");
+  var startedWords = /* @__PURE__ */ __name((line, time) => {
+    let count = 0;
+    while (count < line.words.length && line.words[count].start <= time) count += 1;
+    return count;
+  }, "startedWords");
+  var fillPoseAt = /* @__PURE__ */ __name((line, place, time) => {
+    const fill2 = place.fill;
+    const words = place.block.words;
+    const count = startedWords(line, time);
+    const stateAt = /* @__PURE__ */ __name((n) => {
+      const span = sungSpan(line, words, n);
+      return { scale: clamp(fill2.target / Math.max(1, span.width), 1, fill2.most), center: span.center };
+    }, "stateAt");
+    const now = stateAt(count);
+    const before = stateAt(count - 1);
+    const k = count <= 1 ? 1 : easeOutCubic(clamp01((time - line.words[count - 1].start) / 240));
+    return {
+      scale: lerp(before.scale, now.scale, k),
+      center: lerp(before.center, now.center, k),
+      span: sungSpan(line, words, count)
+    };
+  }, "fillPoseAt");
+  var fillFrame = /* @__PURE__ */ __name((line, place, time) => {
+    const { scale, center } = fillPoseAt(line, place, time);
+    return " scale(" + round(scale, 4) + ") translateX(" + round(-center, 1) + "px)";
+  }, "fillFrame");
+  var travelOffsetAt = /* @__PURE__ */ __name((line, place, time) => {
+    const k = easeInOutSine(clamp01((time - line.start + 200) / Math.max(400, line.end - line.start + 400)));
+    const side = line.info.rtl ? -1 : 1;
+    return side * place.travel * (1 - 2 * k);
+  }, "travelOffsetAt");
+  var travelFrame = /* @__PURE__ */ __name((line, place, time) => " translateX(" + round(travelOffsetAt(line, place, time), 1) + "px)", "travelFrame");
+  var slideFrame = /* @__PURE__ */ __name((line, place, time) => {
+    const k = easeOutExpo(clamp01((time - (line.start - 420)) / 560));
+    if (k >= 1) return "";
+    return " translate(" + round(place.slide.x * (1 - k), 1) + "px," + round(place.slide.y * (1 - k), 1) + "px)";
+  }, "slideFrame");
+  var lineMotion = /* @__PURE__ */ __name((board, line, time, beat = 0, F = 60) => {
+    const place = line.place;
+    const slide = place.slide ? slideFrame(line, place, time) : "";
+    if (place.fill) return slide + fillFrame(line, place, time);
+    if (place.travel) return slide + travelFrame(line, place, time);
+    return slide + holdFrame(board.hold, line, time, beat, F);
+  }, "lineMotion");
+  var floatOffset = /* @__PURE__ */ __name((line, wordIndex, size, time) => {
+    if (time < line.start) return 0;
+    const fadeOut = Number.isFinite(line.exitAt) ? 1 : 1 - clamp01((time - (line.voicesEnd + 1200)) / 400);
+    const fadeIn = clamp01((time - line.start) / 600);
+    return Math.sin(time / 2600 * Math.PI * 2 + wordIndex * 0.9) * size * 0.06 * fadeIn * fadeOut;
+  }, "floatOffset");
+  var scatterOf = /* @__PURE__ */ __name((seed) => {
+    const random = createRandom(seed);
+    return { x: (random() * 2 - 1) * 1.7, y: (random() * 2 - 1) * 1.25, r: (random() * 2 - 1) * 75, s: random() * 0.7 };
+  }, "scatterOf");
+  var easeOutElastic = /* @__PURE__ */ __name((t) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI / 3)) + 1;
+  }, "easeOutElastic");
+  var LETTER_SETTLED = Object.freeze({ opacity: 1, transform: "none" });
+  var LETTER_HIDDEN = Object.freeze({ opacity: 0, transform: "none" });
+  var DECODE_POOLS = Object.freeze({
+    latin: [..."ABCDEFGHJKLMNPRSTUVWXYZ0123456789#%&@$?"],
+    hangul: [..."가나다라마바사아자차카타파하고노도로모보소오조호구누두루무부수우주후"],
+    kana: [..."アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモ"],
+    han: [..."日月火水木金土山川田人心花光夢風空海星雨雪愛生"],
+    cyrillic: [..."АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ"]
+  });
+  var decodePoolOf = /* @__PURE__ */ __name((ch) => /\p{Script=Hangul}/u.test(ch) ? "hangul" : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch) ? "kana" : /\p{Script=Han}/u.test(ch) ? "han" : /\p{Script=Cyrillic}/u.test(ch) ? "cyrillic" : "latin", "decodePoolOf");
+  var charFrame = /* @__PURE__ */ __name((fx, char, index, time, context = {}) => {
+    const { count = 1, wordStart = char.start, seed = 0, sway = 1, pace = 1 } = context;
+    const slow = fxPaceOf(pace);
+    switch (fx) {
+      case "type": {
+        const e = clamp01((time - (char.start - 30)) / 140);
+        return { opacity: e, transform: e <= 0 || e >= 1 ? "none" : "scale(" + round(1.35 - 0.35 * easeOutCubic(e), 3) + ")" };
+      }
+      case "assemble": {
+        const e = clamp01((time - (char.start - 380)) / (440 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const k = easeOutCubic(e);
+        const scatter = scatterOf(seed + index * 2654435761 >>> 0);
+        return {
+          opacity: clamp01(e * 3),
+          transform: "translate(" + round(scatter.x * (1 - k), 3) + "em," + round(scatter.y * (1 - k), 3) + "em) rotate(" + round(scatter.r * (1 - k), 1) + "deg) scale(" + round(1 + (1 - k) * scatter.s, 3) + ")"
+        };
+      }
+      case "drop": {
+        const e = clamp01((time - (char.start - 60)) / (420 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        return { opacity: clamp01(e * 4), transform: e >= 1 ? "none" : "translateY(" + round((1 - easeOutBounce(e)) * -0.9, 3) + "em)" };
+      }
+      case "wave": {
+        const e = clamp01((time - (char.start - 40)) / (260 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        const bob = Math.sin(time * 52e-4 + index * 0.65) * 0.07 * sway;
+        const offset = (1 - easeOutBack(e)) * 0.35 + bob;
+        return { opacity: e, transform: Math.abs(offset) < 1e-3 ? "none" : "translateY(" + round(offset, 3) + "em)" };
+      }
+      case "track": {
+        const e = clamp01((time - (wordStart - 90)) / (680 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const k = easeOutCubic(e);
+        return { opacity: clamp01(e * 1.6), transform: "translateX(" + round((index - (count - 1) / 2) * 0.62 * (1 - k), 3) + "em)" };
+      }
+      case "bounce": {
+        const e = clamp01((time - (char.start - 40)) / (560 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const lift = (1 - easeOutElastic(e)) * 0.7;
+        return { opacity: clamp01(e * 5), transform: "translateY(" + round(lift, 3) + "em) scale(" + round(1 + Math.min(0, lift) * -0.4, 3) + "," + round(1 - Math.min(0, lift) * -0.3, 3) + ")" };
+      }
+      case "flicker": {
+        const from = char.start - 170;
+        if (time < from) return LETTER_HIDDEN;
+        if (time >= char.start + 40) return LETTER_SETTLED;
+        const bucket = Math.floor((time - from) / 38);
+        const random = createRandom(seed + index * 977 + bucket * 2654435761 >>> 0);
+        const chance = (time - from) / 210;
+        return { opacity: random() < chance ? 1 : random() * 0.25, transform: "none" };
+      }
+      case "cascade": {
+        const e = clamp01((time - (char.start - 140)) / (520 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const k = easeOutCubic(e);
+        return { opacity: clamp01(e * 2.2), transform: "translateY(" + round((1 - k) * -0.62, 3) + "em) rotate(" + round((1 - k) * (index % 2 ? 16 : -16), 1) + "deg)" };
+      }
+      case "ripple": {
+        const e = clamp01((time - (char.start - 70)) / (440 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const k = easeOutBack(e);
+        return { opacity: clamp01(e * 3), transform: "translateY(" + round((1 - k) * 0.22, 3) + "em) scaleY(" + round(0.25 + 0.75 * k, 3) + ")" };
+      }
+      case "swirl": {
+        const e = clamp01((time - (char.start - 220)) / (620 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const k = easeOutCubic(e);
+        return { opacity: clamp01(e * 2), transform: "translate(" + round((1 - k) * -0.55, 3) + "em," + round((1 - k) * 0.32, 3) + "em) rotate(" + round((1 - k) * -150, 1) + "deg) scale(" + round(0.55 + 0.45 * k, 3) + ")" };
+      }
+      case "rain": {
+        const e = clamp01((time - (char.start - 240)) / (440 * slow));
+        if (e <= 0) return LETTER_HIDDEN;
+        if (e >= 1) return LETTER_SETTLED;
+        const height = scatterOf(seed + index * 2654435761 >>> 0).y * 1.3;
+        return { opacity: clamp01(e * 3), transform: "translateY(" + round(height * (1 - easeOutCubic(e)), 3) + "em)" };
+      }
+      case "decode": {
+        const begin = char.start - 320 * slow;
+        if (time < begin) return LETTER_HIDDEN;
+        if (time >= char.start) return LETTER_SETTLED;
+        const pool = DECODE_POOLS[decodePoolOf(char.ch)];
+        const pick = Math.floor(time / 55) * 7 + index * 13 + seed;
+        return { opacity: 0.55 + 0.45 * ((time - begin) / (char.start - begin)), transform: "none", text: pool[(pick % pool.length + pool.length) % pool.length] };
+      }
+      default:
+        return time >= char.start ? LETTER_SETTLED : LETTER_HIDDEN;
+    }
+  }, "charFrame");
+  var levelsOn = /* @__PURE__ */ __name((board, line, distance, time) => {
+    if (board.solo) {
+      if (distance <= 0) return { ghost: 0, solid: 1 };
+      const span = line.exitSpan || line.soloFade || 120;
+      return { ghost: 0, solid: Number.isFinite(line.soloOut) ? 1 - clamp01((time - (line.soloOut + span * 0.55)) / (span * 0.45)) : 1 - clamp01(distance / 0.4) };
+    }
+    if (board.preview || !Number.isFinite(line.peekAt)) {
+      const singing = distance > 0 && time >= line.start && time < line.end + 150;
+      return lineLevels(singing ? Math.min(distance, 0.2) : distance);
+    }
+    return lifeLevels(line, time);
+  }, "levelsOn");
+  var lifeLevels = /* @__PURE__ */ __name((line, time) => {
+    if (time < line.peekAt || time >= line.exitAt + line.exitSpan) return { ghost: 0, solid: 0 };
+    const ghost = time < line.start ? PEEK_GHOST * easeOutCubic(clamp01((time - line.peekAt) / 320)) : SINGING_GHOST * (1 - clamp01((time - line.voicesEnd) / 260));
+    const solid = time > line.dimAt ? lerp(1, ECHO_SOLID, easeOutCubic(clamp01((time - line.dimAt) / ECHO_DIM_MS))) : 1;
+    return { ghost, solid };
+  }, "lifeLevels");
+  var flexOf = /* @__PURE__ */ __name((spec) => {
+    const axes = spec?.kind === "flex" ? spec.axes : null;
+    if (!axes?.wght) return null;
+    const weight = clamp(spec.weight, axes.wght[0], axes.wght[1]);
+    return {
+      weight,
+      thin: Math.max(axes.wght[0], weight - 560),
+      heaviest: Math.min(axes.wght[1], weight + 80),
+      wdth: Array.isArray(axes.wdth),
+      narrow: Array.isArray(axes.wdth) ? Math.max(axes.wdth[0], 78) : 100,
+      wide: Array.isArray(axes.wdth) ? Math.min(axes.wdth[1], 106) : 100
+    };
+  }, "flexOf");
 
   // src/features/motion/motionCameraFraming.mjs
   var PERSPECTIVE_PX = 1100;
@@ -3037,595 +3521,378 @@ body {
     };
   }, "createDepthReader");
   var viewDepth = /* @__PURE__ */ __name((pose, point) => createDepthReader(pose)(point), "viewDepth");
-
-  // src/features/motion/motionTypeEffects.mjs
-  var PEEK_MS = 700;
-  var PEEK_GHOST = 0.3;
-  var SINGING_GHOST = 0.3;
-  var ECHO_SOLID = 0.42;
-  var ECHO_DIM_MS = 280;
-  var EXIT_MS = 560;
-  var PREVIEW_LAYOUTS = /* @__PURE__ */ new Set(["reel", "carousel", "wordwall", "tunnel", "crawl", "constellation", "grid"]);
-  var EXIT_NAMES = /* @__PURE__ */ new Set([
-    "fade",
-    "rise",
-    "fall",
-    "scatter",
-    "shrink",
-    "sweep",
-    "blur",
-    "wipe",
-    "flip",
-    "stretch",
-    "glitch",
-    "drip",
-    "sink",
-    "shut",
-    "zoom",
-    "twist",
-    "dash",
-    "hinge",
-    "crumble",
-    "dissolve",
-    "erase",
-    "burst",
-    "evaporate",
-    "tumble",
-    "scramble"
-  ]);
-  var LETTER_EXITS = Object.freeze({ crumble: "fall", dissolve: "blur", erase: "wipe", burst: "scatter", evaporate: "rise", tumble: "flip", scramble: "glitch" });
-  var EXIT_LENGTH = Object.freeze({ crumble: 1.35, dissolve: 1.3, erase: 1.05, burst: 1.15, evaporate: 1.4, tumble: 1.3, scramble: 1.25, hinge: 1.3, zoom: 0.85, dash: 0.8 });
-  var HOLD_NAMES = /* @__PURE__ */ new Set(["still", "grow", "drift", "float", "lean", "breathe", "push", "wobble", "swivel"]);
-  var levelAt = /* @__PURE__ */ __name((stops, distance) => {
-    if (distance <= stops[0][0]) return stops[0][1];
-    for (let index = 1; index < stops.length; index += 1) {
-      const [position, value] = stops[index];
-      if (distance <= position) {
-        const [previousPosition, previousValue] = stops[index - 1];
-        return lerp(previousValue, value, (distance - previousPosition) / (position - previousPosition));
-      }
-    }
-    return stops[stops.length - 1][1];
-  }, "levelAt");
-  var GHOST_STOPS = [[-2, 0.2], [-1, 0.3], [0, 0.56], [1, 0.34], [2, 0.24], [3, 0.16]];
-  var SOLID_STOPS = [[0, 1], [1, 0.5], [2, 0.32], [3, 0.2]];
-  var lineLevels = /* @__PURE__ */ __name((distance) => ({ ghost: levelAt(GHOST_STOPS, distance), solid: levelAt(SOLID_STOPS, distance) }), "lineLevels");
-  var FX_DURATION = Object.freeze({
-    pop: 380,
-    slide: 420,
-    rise: 440,
-    slam: 230,
-    flip: 480,
-    blur: 560,
-    wipe: 520,
-    glitch: 340,
-    spin: 560,
-    zoom: 480,
-    lift: 620,
-    swing: 640,
-    smear: 360,
-    door: 620,
-    glide: 760,
-    skew: 500,
-    open: 560,
-    shutter: 460,
-    brush: 640,
-    type: 1,
-    assemble: 1,
-    drop: 1,
-    wave: 1,
-    track: 1,
-    bounce: 1,
-    flicker: 1,
-    cascade: 1,
-    ripple: 1,
-    swirl: 1,
-    rain: 1,
-    decode: 1
-  });
-  var CHAR_FX = /* @__PURE__ */ new Set(["type", "assemble", "drop", "wave", "track", "bounce", "flicker", "cascade", "ripple", "swirl", "rain", "decode"]);
-  var READS_AFTER = Object.freeze({ brush: 280, wipe: 230, open: 210, glide: 200, blur: 200, shutter: 170, door: 160, lift: 150, spin: 150, flip: 130, swing: 120, skew: 110 });
-  var fxPaceOf = /* @__PURE__ */ __name((pace) => clamp(Number(pace) || 1, 0.75, 1.5), "fxPaceOf");
-  var wordEntrance = /* @__PURE__ */ __name((fx, word, time, pace = 1) => {
-    const duration = fx === "stretch" ? clamp(word.end - word.start, 280, 1400) : (FX_DURATION[fx] || 380) * fxPaceOf(pace);
-    const lead = fx === "slam" ? 20 : fx === "zoom" || fx === "blur" || fx === "glide" ? 90 : fx === "lift" || fx === "door" ? 70 : 50;
-    return clamp01((time - (word.start - lead)) / duration);
-  }, "wordEntrance");
-  var SETTLED = Object.freeze({ opacity: 1, transform: "none", filter: "", clip: "", shadow: "" });
-  var HIDDEN = Object.freeze({ opacity: 0, transform: "none", filter: "", clip: "", shadow: "" });
-  var frame = /* @__PURE__ */ __name((values) => ({ filter: "", clip: "", shadow: "", ...values }), "frame");
-  var SPILL_EM = 0.6;
-  var SPILL = "-" + SPILL_EM + "em";
-  var solidFrame = /* @__PURE__ */ __name((fx, progress, seed = 0, rtl = false) => {
-    if (progress <= 0) return HIDDEN;
-    if (progress >= 1 || CHAR_FX.has(fx)) return SETTLED;
-    switch (fx) {
-      case "slide": {
-        const k = easeOutExpo(progress);
-        const side = rtl ? -1 : 1;
-        return frame({ opacity: clamp01(progress * 2.5), transform: "translateX(" + round((1 - k) * -0.55 * side, 3) + "em) skewX(" + round((1 - k) * -14 * side, 1) + "deg)" });
-      }
-      case "rise": {
-        const k = easeOutCubic(progress);
-        return frame({ opacity: clamp01(progress * 2), transform: "translateY(" + round((1 - k) * 0.42, 3) + "em)" });
-      }
-      case "slam": {
-        const k = easeOutCubic(progress);
-        return frame({ opacity: clamp01(progress * 3), transform: "scale(" + round(1 + (1 - k) * 1.5, 3) + ")" });
-      }
-      case "stretch": {
-        const k = easeOutCubic(progress);
-        return frame({ opacity: clamp01(progress * 5), transform: "scale(" + round(0.5 + 0.5 * k, 3) + "," + round(1.18 - 0.18 * k, 3) + ")" });
-      }
-      case "flip": {
-        const k = easeOutBack(progress);
-        return frame({ opacity: clamp01(progress * 2.2), transform: "perspective(5em) rotateX(" + round((1 - k) * 88, 1) + "deg)" });
-      }
-      case "spin": {
-        const k = easeOutBack(progress);
-        return frame({ opacity: clamp01(progress * 2.4), transform: "perspective(6em) rotateY(" + round((1 - k) * -250, 1) + "deg) scale(" + round(0.8 + 0.2 * easeOutCubic(progress), 3) + ")" });
-      }
-      case "blur": {
-        const k = easeOutCubic(progress);
-        const blur = (1 - k) * 16;
-        return frame({ opacity: clamp01(progress * 1.8), transform: "scale(" + round(1.14 - 0.14 * k, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
-      }
-      case "zoom": {
-        const k = easeOutExpo(progress);
-        const blur = (1 - k) * 7;
-        return frame({ opacity: clamp01(progress * 3), transform: "scale(" + round(3.4 - 2.4 * k, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
-      }
-      case "wipe": {
-        const k = easeInOutCubic(progress);
-        const edge = "calc(" + round((1 - k) * 100, 2) + "% + " + round(SPILL_EM * (1 - 2 * k), 3) + "em)";
-        return frame({
-          opacity: 1,
-          transform: "translateX(" + round((1 - k) * (rtl ? -0.1 : 0.1), 3) + "em)",
-          clip: rtl ? "inset(" + SPILL + " " + SPILL + " " + SPILL + " " + edge + ")" : "inset(" + SPILL + " " + edge + " " + SPILL + " " + SPILL + ")"
-        });
-      }
-      case "glitch": {
-        const bucket = Math.floor(progress * 9);
-        const random = createRandom(seed + bucket * 2654435761 >>> 0);
-        const decay = 1 - progress;
-        const off = progress < 0.12 || random() < 0.2 && progress < 0.7;
-        const split = round(0.012 + 0.07 * decay, 3);
-        return frame({
-          opacity: off ? progress < 0.12 ? 0 : 0.35 : 1,
-          transform: "translate(" + round((random() * 2 - 1) * 0.12 * decay, 3) + "em," + round((random() * 2 - 1) * 0.05 * decay, 3) + "em) skewX(" + round((random() * 2 - 1) * 18 * decay, 1) + "deg)",
-          shadow: split + "em 0 0 rgba(255, 46, 99, 0.85), " + -split + "em 0 0 rgba(46, 226, 255, 0.85)"
-        });
-      }
-      case "lift": {
-        const k = easeOutExpo(progress);
-        const depth = (1 - k) * 1.05;
-        const settle = easeInOutCubic(clamp01((progress - 0.7) / 0.3));
-        return frame({
-          opacity: clamp01(progress * 4),
-          transform: "translateY(" + round(depth, 3) + "em)",
-          clip: "inset(" + SPILL + " " + SPILL + " " + round(depth - 0.2 - SPILL_EM * settle, 3) + "em " + SPILL + ")"
-        });
-      }
-      case "swing": {
-        const k = easeOutBack(progress);
-        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
-        return frame({ opacity: clamp01(progress * 3), transform: hinge[0] + " rotate(" + round((1 - k) * (rtl ? -32 : 32), 2) + "deg) " + hinge[1] });
-      }
-      case "smear": {
-        const k = easeOutExpo(progress);
-        const side = rtl ? 1 : -1;
-        const blur = (1 - k) * 4;
-        return frame({ opacity: clamp01(progress * 3.2), transform: "translateX(" + round((1 - k) * 0.6 * side, 3) + "em) scaleX(" + round(1 + (1 - k) * 0.85, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
-      }
-      case "door": {
-        const k = easeOutCubic(progress);
-        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
-        return frame({ opacity: clamp01(progress * 2.6), transform: "perspective(7em) " + hinge[0] + " rotateY(" + round((1 - k) * (rtl ? 86 : -86), 1) + "deg) " + hinge[1] });
-      }
-      case "glide": {
-        const k = easeOutQuint(progress);
-        return frame({ opacity: clamp01(progress * 1.5), transform: "translateX(" + round((1 - k) * (rtl ? 0.42 : -0.42), 3) + "em)" });
-      }
-      case "skew": {
-        const k = easeOutExpo(progress);
-        return frame({ opacity: clamp01(progress * 2.4), transform: "translateY(" + round((1 - k) * 0.38, 3) + "em) skewX(" + round((1 - k) * (rtl ? 26 : -26), 1) + "deg)" });
-      }
-      case "open": {
-        const k = easeInOutCubic(progress);
-        const side = "calc(" + round((1 - k) * 50, 2) + "% - " + round(SPILL_EM * k, 3) + "em)";
-        return frame({ opacity: 1, transform: "scaleX(" + round(1.06 - 0.06 * k, 3) + ")", clip: "inset(" + SPILL + " " + side + " " + SPILL + " " + side + ")" });
-      }
-      case "shutter": {
-        const k = easeOutCubic(progress);
-        const edge = "calc(" + round((1 - k) * 50, 2) + "% - " + round(SPILL_EM * k, 3) + "em)";
-        return frame({ opacity: clamp01(progress * 4), transform: "scaleY(" + round(1.12 - 0.12 * k, 3) + ")", clip: "inset(" + edge + " " + SPILL + " " + edge + " " + SPILL + ")" });
-      }
-      case "brush": {
-        const k = easeInOutCubic(progress);
-        const lead = round(-30 + k * 160, 2);
-        const tail = round(lead - 30, 2);
-        const points = rtl ? [100 - tail + "% -0.6em", "calc(100% + 0.6em) -0.6em", "calc(100% + 0.6em) calc(100% + 0.6em)", 100 - lead + "% calc(100% + 0.6em)"] : ["-0.6em -0.6em", lead + "% -0.6em", tail + "% calc(100% + 0.6em)", "-0.6em calc(100% + 0.6em)"];
-        return frame({ opacity: 1, transform: "translateX(" + round((1 - k) * (rtl ? 0.08 : -0.08), 3) + "em)", clip: "polygon(" + points.join(",") + ")", filter: k < 0.6 ? "blur(" + round((0.6 - k) * 3, 1) + "px)" : "" });
-      }
-      default: {
-        const k = easeOutBack(progress);
-        return frame({ opacity: clamp01(progress * 2.4), transform: "scale(" + round(0.55 + 0.45 * k, 3) + ")" });
-      }
-    }
-  }, "solidFrame");
-  var easeInCubic = /* @__PURE__ */ __name((t) => t * t * t, "easeInCubic");
-  var easeInQuad = /* @__PURE__ */ __name((t) => t * t, "easeInQuad");
-  var exitFrame = /* @__PURE__ */ __name((exit, k, seed = 0, rtl = false) => {
-    if (k <= 0) return SETTLED;
-    if (k >= 1) return HIDDEN;
-    const side = rtl ? -1 : 1;
-    switch (LETTER_EXITS[exit] || exit) {
-      case "rise": {
-        const e = easeOutCubic(k);
-        return frame({ opacity: 1 - k, transform: "translateY(" + round(-0.85 * e, 3) + "em)", filter: k > 0.1 ? "blur(" + round(k * 3, 1) + "px)" : "" });
-      }
-      case "fall": {
-        const e = easeInQuad(k);
-        const turn = (seed % 2 ? 1 : -1) * (8 + seed % 9);
-        return frame({ opacity: 1 - easeInCubic(k), transform: "translateY(" + round(e * 1.5, 3) + "em) rotate(" + round(turn * e, 1) + "deg)" });
-      }
-      case "scatter": {
-        const e = easeOutCubic(k);
-        const scatter = scatterOf(seed);
-        return frame({
-          opacity: 1 - k,
-          transform: "translate(" + round(scatter.x * 1.2 * e, 3) + "em," + round(scatter.y * 1.2 * e, 3) + "em) rotate(" + round(scatter.r * e, 1) + "deg) scale(" + round(1 + scatter.s * 0.6 * e, 3) + ")",
-          filter: k > 0.15 ? "blur(" + round(k * 5, 1) + "px)" : ""
-        });
-      }
-      case "shrink": {
-        const e = easeInOutCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 - 0.55 * e, 3) + ")" });
-      }
-      case "sweep": {
-        const e = easeInCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "translateX(" + round(side * 1.4 * e, 3) + "em) skewX(" + round(-side * 18 * e, 1) + "deg)" });
-      }
-      case "blur": {
-        const e = easeOutCubic(k);
-        return frame({ opacity: 1 - k, transform: "scale(" + round(1 + 0.16 * e, 3) + ")", filter: "blur(" + round(e * 14, 1) + "px)" });
-      }
-      case "wipe": {
-        const e = easeInOutCubic(k);
-        const edge = "calc(" + round(e * 100, 2) + "% + " + round(SPILL_EM * (2 * e - 1), 3) + "em)";
-        return frame({ opacity: 1, transform: "translateX(" + round(side * 0.1 * e, 3) + "em)", clip: rtl ? "inset(" + SPILL + " " + edge + " " + SPILL + " " + SPILL + ")" : "inset(" + SPILL + " " + SPILL + " " + SPILL + " " + edge + ")" });
-      }
-      case "flip": {
-        const e = easeInCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "perspective(6em) rotateX(" + round(e * 88, 1) + "deg)" });
-      }
-      case "stretch": {
-        const e = easeInCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 + 0.6 * e, 3) + "," + round(1 - 0.9 * e, 3) + ")" });
-      }
-      case "glitch": {
-        const random = createRandom(seed + Math.floor(k * 14) * 7919 >>> 0);
-        const jolt = (random() * 2 - 1) * (0.1 + k * 0.5);
-        const cut = round(random() * 70, 1);
-        return frame({
-          opacity: random() < k * 0.7 ? 0 : 1 - k * 0.6,
-          transform: "translateX(" + round(jolt, 3) + "em) skewX(" + round((random() * 2 - 1) * 24 * k, 1) + "deg)",
-          clip: "inset(" + cut + "% " + SPILL + " " + round(Math.max(0, 100 - cut - 18 - random() * 30), 1) + "% " + SPILL + ")",
-          shadow: "0.06em 0 0 rgba(255,40,90,0.7), -0.06em 0 0 rgba(40,220,255,0.7)"
-        });
-      }
-      case "drip": {
-        const e = easeInCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "translateY(" + round(e * 0.55, 3) + "em) scale(" + round(1 - 0.25 * e, 3) + "," + round(1 + 1.1 * e, 3) + ")", filter: k > 0.2 ? "blur(" + round(k * 3, 1) + "px)" : "" });
-      }
-      case "sink": {
-        const depth = easeInCubic(k) * 1.1;
-        const bottom = lerp(-SPILL_EM, depth - 0.2, clamp01(k / 0.18));
-        return frame({ opacity: 1 - clamp01((k - 0.82) / 0.18), transform: "translateY(" + round(depth, 3) + "em)", clip: "inset(" + SPILL + " " + SPILL + " " + round(bottom, 3) + "em " + SPILL + ")" });
-      }
-      case "shut": {
-        const e = easeInCubic(k);
-        const edge = "calc(" + round(e * 50, 2) + "% - " + round(SPILL_EM * (1 - e), 3) + "em)";
-        return frame({ opacity: 1 - clamp01((k - 0.78) / 0.22), transform: "scaleY(" + round(1 + 0.12 * e, 3) + ")", clip: "inset(" + edge + " " + SPILL + " " + edge + " " + SPILL + ")" });
-      }
-      case "zoom": {
-        const e = easeInCubic(k);
-        return frame({ opacity: 1 - easeInQuad(k), transform: "scale(" + round(1 + 1.6 * e, 3) + ")", filter: k > 0.1 ? "blur(" + round(e * 10, 1) + "px)" : "" });
-      }
-      case "twist": {
-        const e = easeInCubic(k);
-        const turn = (seed % 2 ? 1 : -1) * 190;
-        return frame({ opacity: 1 - easeInQuad(k), transform: "rotate(" + round(turn * e, 1) + "deg) scale(" + round(1 - 0.9 * e, 3) + ")" });
-      }
-      case "dash": {
-        const e = easeInCubic(k);
-        const blur = e * 6;
-        return frame({ opacity: 1 - easeInQuad(k), transform: "translateX(" + round(side * 2.2 * e, 3) + "em) scaleX(" + round(1 + 1.3 * e, 3) + ")", filter: blur > 0.3 ? "blur(" + round(blur, 1) + "px)" : "" });
-      }
-      case "hinge": {
-        const hinge = rtl ? ["translateX(50%)", "translateX(-50%)"] : ["translateX(-50%)", "translateX(50%)"];
-        const turn = easeOutBack(clamp01(k / 0.55)) * 64 * side;
-        const drop = easeInQuad(clamp01((k - 0.5) / 0.5)) * 1.6;
-        return frame({ opacity: 1 - clamp01((k - 0.45) / 0.55), transform: "translateY(" + round(drop, 3) + "em) " + hinge[0] + " rotate(" + round(turn, 1) + "deg) " + hinge[1] });
-      }
-      default: {
-        const e = easeOutCubic(k);
-        return frame({ opacity: 1 - k, transform: "translateY(" + round(-0.14 * e, 3) + "em)" });
-      }
-    }
-  }, "exitFrame");
-  var exitCharFrame = /* @__PURE__ */ __name((exit, k, char, index, context = {}) => {
-    const { count = 1, seed = 0 } = context;
-    if (k <= 0) return LETTER_SETTLED;
-    if (k >= 1) return LETTER_HIDDEN;
-    const random = createRandom(seed + index * 2654435761 >>> 0);
-    const along = count > 1 ? index / (count - 1) : 0;
-    const turn = exit === "erase" ? 1 - along : exit === "dissolve" || exit === "scramble" ? random() : exit === "burst" ? random() * 0.25 : along;
-    const spread = count > 1 ? 0.55 : 0;
-    const t = clamp01((k - turn * spread) / (1 - spread));
-    if (t <= 0) return LETTER_SETTLED;
-    switch (exit) {
-      case "crumble": {
-        const e = easeInQuad(t);
-        return { opacity: 1 - easeInCubic(t), transform: "translate(" + round((random() * 2 - 1) * 0.18 * e, 3) + "em," + round(e * 1.4, 3) + "em) rotate(" + round((random() * 2 - 1) * 48 * e, 1) + "deg)" };
-      }
-      case "dissolve": {
-        const e = easeOutCubic(t);
-        return { opacity: 1 - t, transform: "translateY(" + round(-0.08 * e, 3) + "em) scale(" + round(1 + 0.3 * e, 3) + ")" };
-      }
-      case "erase": {
-        return { opacity: 1 - clamp01((t - 0.1) / 0.18), transform: "scale(" + round(1 - 0.3 * clamp01(t / 0.28), 3) + ")" };
-      }
-      case "burst": {
-        const e = easeOutCubic(t);
-        const out = count > 1 ? (index - (count - 1) / 2) / Math.max(1, (count - 1) / 2) : random() * 2 - 1;
-        return {
-          opacity: 1 - t,
-          transform: "translate(" + round((out * 1.1 + (random() * 2 - 1) * 0.35) * e, 3) + "em," + round((random() * 2 - 1) * 0.9 * e, 3) + "em) rotate(" + round((random() * 2 - 1) * 120 * e, 1) + "deg) scale(" + round(1 + 0.5 * e, 3) + ")"
-        };
-      }
-      case "evaporate": {
-        const e = easeOutCubic(t);
-        return { opacity: 1 - easeInQuad(t), transform: "translate(" + round(Math.sin(t * 5 + index) * 0.12 * e, 3) + "em," + round(-1.1 * e, 3) + "em) scale(" + round(1 + 0.18 * e, 3) + ")" };
-      }
-      case "tumble": {
-        const e = easeInCubic(t);
-        return { opacity: 1 - easeInCubic(t), transform: "perspective(4em) translateY(" + round(0.3 * e, 3) + "em) rotateX(" + round(-100 * e, 1) + "deg)" };
-      }
-      case "scramble": {
-        if (t >= 0.78) return LETTER_HIDDEN;
-        const pool = DECODE_POOLS[decodePoolOf(char?.ch || "")] || DECODE_POOLS.latin;
-        const flicker = createRandom(seed + index * 7919 + Math.floor(t * 9) * 104729 >>> 0);
-        return { opacity: 1, transform: "none", text: t < 0.08 ? void 0 : pool[Math.floor(flicker() * pool.length)] };
-      }
-      default:
-        return { opacity: 1 - t, transform: "none" };
-    }
-  }, "exitCharFrame");
-  var holdFrame = /* @__PURE__ */ __name((hold, line, time, beat = 0, F = 60) => {
-    if (!hold || hold === "still" || hold === "float" || time < line.start) return "";
-    const end = Number.isFinite(line.exitAt) ? line.exitAt + line.exitSpan : line.voicesEnd + 2600;
-    const k = clamp01((time - line.start) / Math.max(1, end - line.start));
-    const side = hashString(line.text) % 2 ? 1 : -1;
-    switch (hold) {
-      case "grow":
-        return " scale(" + round(1 + 0.05 * Math.sin(k * Math.PI / 2), 4) + ")";
-      case "drift":
-        return " translateX(" + round(side * F * 0.5 * easeInOutSine(k), 1) + "px)";
-      case "lean":
-        return " rotateZ(" + round(side * 2.2 * easeInOutSine(k), 2) + "deg)";
-      case "push":
-        return " translateZ(" + round(F * 1.6 * easeInOutSine(k), 1) + "px)";
-      case "breathe": {
-        const swell = 0.018 * Math.sin((time - line.start) / 2600 * Math.PI * 2) + beat * 0.03;
-        return Math.abs(swell) < 5e-4 ? "" : " scale(" + round(1 + swell, 4) + ")";
-      }
-      case "wobble": {
-        const phase = (time - line.start) / 1300 * Math.PI * 2;
-        const fade = clamp01((time - line.start) / 500);
-        return " rotateZ(" + round(Math.sin(phase) * 2.4 * fade, 2) + "deg) skewX(" + round(Math.sin(phase * 0.5 + 1) * 5 * fade, 2) + "deg) scale(" + round(1 + beat * 0.04, 4) + "," + round(1 - beat * 0.03, 4) + ")";
-      }
-      case "swivel":
-        return " rotateY(" + round(side * 16 * Math.sin(easeInOutSine(k) * Math.PI * 1.2 - 0.6), 2) + "deg)";
-      default:
-        return "";
-    }
-  }, "holdFrame");
-  var sungSpan = /* @__PURE__ */ __name((line, words, count) => {
-    let left = Infinity;
-    let right = -Infinity;
-    for (let index = 0; index < Math.max(1, count) && index < line.words.length; index += 1) {
-      const word = words[index];
-      left = Math.min(left, word.x - word.width / 2);
-      right = Math.max(right, word.x + word.width / 2);
-    }
-    return { width: right - left, center: (left + right) / 2 };
-  }, "sungSpan");
-  var startedWords = /* @__PURE__ */ __name((line, time) => {
-    let count = 0;
-    while (count < line.words.length && line.words[count].start <= time) count += 1;
-    return count;
-  }, "startedWords");
-  var fillFrame = /* @__PURE__ */ __name((line, place, time) => {
-    const fill2 = place.fill;
-    const words = place.block.words;
-    const count = startedWords(line, time);
-    const stateAt = /* @__PURE__ */ __name((n) => {
-      const span = sungSpan(line, words, n);
-      return { scale: clamp(fill2.target / Math.max(1, span.width), 1, fill2.most), center: span.center };
-    }, "stateAt");
-    const now = stateAt(count);
-    const before = stateAt(count - 1);
-    const k = count <= 1 ? 1 : easeOutCubic(clamp01((time - line.words[count - 1].start) / 240));
-    return " scale(" + round(lerp(before.scale, now.scale, k), 4) + ") translateX(" + round(-lerp(before.center, now.center, k), 1) + "px)";
-  }, "fillFrame");
-  var travelFrame = /* @__PURE__ */ __name((line, place, time) => {
-    const k = easeInOutSine(clamp01((time - line.start + 200) / Math.max(400, line.end - line.start + 400)));
-    const side = line.info.rtl ? -1 : 1;
-    return " translateX(" + round(side * place.travel * (1 - 2 * k), 1) + "px)";
-  }, "travelFrame");
-  var slideFrame = /* @__PURE__ */ __name((line, place, time) => {
-    const k = easeOutExpo(clamp01((time - (line.start - 420)) / 560));
-    if (k >= 1) return "";
-    return " translate(" + round(place.slide.x * (1 - k), 1) + "px," + round(place.slide.y * (1 - k), 1) + "px)";
-  }, "slideFrame");
-  var lineMotion = /* @__PURE__ */ __name((board, line, time, beat = 0, F = 60) => {
+  function limitLyricZoom(plan, pose, line, time) {
+    if (!line?.place || time < line.arrive || time > line.end + 240) return pose;
+    const board = plan.boards[line.board];
     const place = line.place;
-    const slide = place.slide ? slideFrame(line, place, time) : "";
-    if (place.fill) return slide + fillFrame(line, place, time);
-    if (place.travel) return slide + travelFrame(line, place, time);
-    return slide + holdFrame(board.hold, line, time, beat, F);
-  }, "lineMotion");
-  var floatOffset = /* @__PURE__ */ __name((line, wordIndex, size, time) => {
-    if (time < line.start) return 0;
-    const fadeOut = Number.isFinite(line.exitAt) ? 1 : 1 - clamp01((time - (line.voicesEnd + 1200)) / 400);
-    const fadeIn = clamp01((time - line.start) / 600);
-    return Math.sin(time / 2600 * Math.PI * 2 + wordIndex * 0.9) * size * 0.06 * fadeIn * fadeOut;
-  }, "floatOffset");
-  var scatterOf = /* @__PURE__ */ __name((seed) => {
-    const random = createRandom(seed);
-    return { x: (random() * 2 - 1) * 1.7, y: (random() * 2 - 1) * 1.25, r: (random() * 2 - 1) * 75, s: random() * 0.7 };
-  }, "scatterOf");
-  var easeOutElastic = /* @__PURE__ */ __name((t) => {
-    if (t <= 0) return 0;
-    if (t >= 1) return 1;
-    return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI / 3)) + 1;
-  }, "easeOutElastic");
-  var LETTER_SETTLED = Object.freeze({ opacity: 1, transform: "none" });
-  var LETTER_HIDDEN = Object.freeze({ opacity: 0, transform: "none" });
-  var DECODE_POOLS = Object.freeze({
-    latin: [..."ABCDEFGHJKLMNPRSTUVWXYZ0123456789#%&@$?"],
-    hangul: [..."가나다라마바사아자차카타파하고노도로모보소오조호구누두루무부수우주후"],
-    kana: [..."アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモ"],
-    han: [..."日月火水木金土山川田人心花光夢風空海星雨雪愛生"],
-    cyrillic: [..."АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ"]
-  });
-  var decodePoolOf = /* @__PURE__ */ __name((ch) => /\p{Script=Hangul}/u.test(ch) ? "hangul" : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch) ? "kana" : /\p{Script=Han}/u.test(ch) ? "han" : /\p{Script=Cyrillic}/u.test(ch) ? "cyrillic" : "latin", "decodePoolOf");
-  var charFrame = /* @__PURE__ */ __name((fx, char, index, time, context = {}) => {
-    const { count = 1, wordStart = char.start, seed = 0, sway = 1, pace = 1 } = context;
-    const slow = fxPaceOf(pace);
-    switch (fx) {
-      case "type": {
-        const e = clamp01((time - (char.start - 30)) / 140);
-        return { opacity: e, transform: e <= 0 || e >= 1 ? "none" : "scale(" + round(1.35 - 0.35 * easeOutCubic(e), 3) + ")" };
-      }
-      case "assemble": {
-        const e = clamp01((time - (char.start - 380)) / (440 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const k = easeOutCubic(e);
-        const scatter = scatterOf(seed + index * 2654435761 >>> 0);
-        return {
-          opacity: clamp01(e * 3),
-          transform: "translate(" + round(scatter.x * (1 - k), 3) + "em," + round(scatter.y * (1 - k), 3) + "em) rotate(" + round(scatter.r * (1 - k), 1) + "deg) scale(" + round(1 + (1 - k) * scatter.s, 3) + ")"
-        };
-      }
-      case "drop": {
-        const e = clamp01((time - (char.start - 60)) / (420 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        return { opacity: clamp01(e * 4), transform: e >= 1 ? "none" : "translateY(" + round((1 - easeOutBounce(e)) * -0.9, 3) + "em)" };
-      }
-      case "wave": {
-        const e = clamp01((time - (char.start - 40)) / (260 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        const bob = Math.sin(time * 52e-4 + index * 0.65) * 0.07 * sway;
-        const offset = (1 - easeOutBack(e)) * 0.35 + bob;
-        return { opacity: e, transform: Math.abs(offset) < 1e-3 ? "none" : "translateY(" + round(offset, 3) + "em)" };
-      }
-      case "track": {
-        const e = clamp01((time - (wordStart - 90)) / (680 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const k = easeOutCubic(e);
-        return { opacity: clamp01(e * 1.6), transform: "translateX(" + round((index - (count - 1) / 2) * 0.62 * (1 - k), 3) + "em)" };
-      }
-      case "bounce": {
-        const e = clamp01((time - (char.start - 40)) / (560 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const lift = (1 - easeOutElastic(e)) * 0.7;
-        return { opacity: clamp01(e * 5), transform: "translateY(" + round(lift, 3) + "em) scale(" + round(1 + Math.min(0, lift) * -0.4, 3) + "," + round(1 - Math.min(0, lift) * -0.3, 3) + ")" };
-      }
-      case "flicker": {
-        const from = char.start - 170;
-        if (time < from) return LETTER_HIDDEN;
-        if (time >= char.start + 40) return LETTER_SETTLED;
-        const bucket = Math.floor((time - from) / 38);
-        const random = createRandom(seed + index * 977 + bucket * 2654435761 >>> 0);
-        const chance = (time - from) / 210;
-        return { opacity: random() < chance ? 1 : random() * 0.25, transform: "none" };
-      }
-      case "cascade": {
-        const e = clamp01((time - (char.start - 140)) / (520 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const k = easeOutCubic(e);
-        return { opacity: clamp01(e * 2.2), transform: "translateY(" + round((1 - k) * -0.62, 3) + "em) rotate(" + round((1 - k) * (index % 2 ? 16 : -16), 1) + "deg)" };
-      }
-      case "ripple": {
-        const e = clamp01((time - (char.start - 70)) / (440 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const k = easeOutBack(e);
-        return { opacity: clamp01(e * 3), transform: "translateY(" + round((1 - k) * 0.22, 3) + "em) scaleY(" + round(0.25 + 0.75 * k, 3) + ")" };
-      }
-      case "swirl": {
-        const e = clamp01((time - (char.start - 220)) / (620 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const k = easeOutCubic(e);
-        return { opacity: clamp01(e * 2), transform: "translate(" + round((1 - k) * -0.55, 3) + "em," + round((1 - k) * 0.32, 3) + "em) rotate(" + round((1 - k) * -150, 1) + "deg) scale(" + round(0.55 + 0.45 * k, 3) + ")" };
-      }
-      case "rain": {
-        const e = clamp01((time - (char.start - 240)) / (440 * slow));
-        if (e <= 0) return LETTER_HIDDEN;
-        if (e >= 1) return LETTER_SETTLED;
-        const height = scatterOf(seed + index * 2654435761 >>> 0).y * 1.3;
-        return { opacity: clamp01(e * 3), transform: "translateY(" + round(height * (1 - easeOutCubic(e)), 3) + "em)" };
-      }
-      case "decode": {
-        const begin = char.start - 320 * slow;
-        if (time < begin) return LETTER_HIDDEN;
-        if (time >= char.start) return LETTER_SETTLED;
-        const pool = DECODE_POOLS[decodePoolOf(char.ch)];
-        const pick = Math.floor(time / 55) * 7 + index * 13 + seed;
-        return { opacity: 0.55 + 0.45 * ((time - begin) / (char.start - begin)), transform: "none", text: pool[(pick % pool.length + pool.length) % pool.length] };
-      }
-      default:
-        return time >= char.start ? LETTER_SETTLED : LETTER_HIDDEN;
+    const { block } = place;
+    const zoomEntry = line.fx === "slam" || line.fx === "zoom" || line.fx === "smear";
+    const padding = zoomEntry ? 1.26 : 1.12;
+    let width = block.width;
+    let height = block.height;
+    let centerX = 0;
+    if (place.fill) {
+      const { scale, center, span } = fillPoseAt(line, place, time);
+      width = span.width * scale;
+      height *= scale;
+      centerX = (span.center - center) * scale;
+    } else if (place.travel) {
+      let index = 0;
+      while (index + 1 < line.words.length && line.words[index + 1].start <= time) index += 1;
+      const spot = block.words[index];
+      width = spot.width;
+      height = spot.size;
+      centerX = spot.x + travelOffsetAt(line, place, time);
     }
-  }, "charFrame");
-  var levelsOn = /* @__PURE__ */ __name((board, line, distance, time) => {
-    if (board.solo) {
-      if (distance <= 0) return { ghost: 0, solid: 1 };
-      const span = line.exitSpan || line.soloFade || 120;
-      return { ghost: 0, solid: Number.isFinite(line.soloOut) ? 1 - clamp01((time - (line.soloOut + span * 0.55)) / (span * 0.45)) : 1 - clamp01(distance / 0.4) };
+    const roll = toRadians(-pose.roll);
+    const yaw = toRadians(pose.yaw || 0);
+    const pitch = toRadians(pose.pitch || 0);
+    const yawCos = Math.cos(yaw);
+    const yawSin = Math.sin(yaw);
+    const pitchCos = Math.cos(pitch);
+    const pitchSin = Math.sin(pitch);
+    const tiltX = toRadians(place.tiltX || 0);
+    const tiltY = toRadians(place.tiltY || 0);
+    const push = board.hold === "push" && !place.fill && !place.travel ? plan.F * 1.6 : 0;
+    const depthReserve = Math.max(0, ...block.words.map((word) => word.z || 0));
+    let pull = 0;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const localX = centerX + sx * width * padding / 2;
+      const localY = sy * height * padding / 2;
+      const y0 = localY * Math.cos(tiltX);
+      const z0 = localY * Math.sin(tiltX) + push + depthReserve;
+      const x1 = localX * Math.cos(tiltY) + z0 * Math.sin(tiltY);
+      const depth = z0 * Math.cos(tiltY) - localX * Math.sin(tiltY);
+      const rotated = rotate2d(x1, y0, place.rot);
+      const world = toWorld(board, place.x + rotated.x, place.y + rotated.y);
+      const flat = rotate2d(world.x - pose.x, world.y - pose.y, -pose.roll);
+      const z = line.worldZ + depth - pose.z;
+      const seenX = flat.x * yawCos + z * yawSin;
+      const swungZ = z * yawCos - flat.x * yawSin;
+      const seenY = flat.y * pitchCos - swungZ * pitchSin;
+      const seenZ = flat.y * pitchSin + swungZ * pitchCos;
+      const room = Math.max(Math.abs(seenX) / (plan.W * 0.47), Math.abs(seenY) / (plan.H * 0.44), 0.8);
+      pull = Math.max(pull, seenZ + PERSPECTIVE_PX * (room - 1));
     }
-    if (board.preview || !Number.isFinite(line.peekAt)) {
-      const singing = distance > 0 && time >= line.start && time < line.end + 150;
-      return lineLevels(singing ? Math.min(distance, 0.2) : distance);
-    }
-    return lifeLevels(line, time);
-  }, "levelsOn");
-  var lifeLevels = /* @__PURE__ */ __name((line, time) => {
-    if (time < line.peekAt || time >= line.exitAt + line.exitSpan) return { ghost: 0, solid: 0 };
-    const ghost = time < line.start ? PEEK_GHOST * easeOutCubic(clamp01((time - line.peekAt) / 320)) : SINGING_GHOST * (1 - clamp01((time - line.voicesEnd) / 260));
-    const solid = time > line.dimAt ? lerp(1, ECHO_SOLID, easeOutCubic(clamp01((time - line.dimAt) / ECHO_DIM_MS))) : 1;
-    return { ghost, solid };
-  }, "lifeLevels");
-  var flexOf = /* @__PURE__ */ __name((spec) => {
-    const axes = spec?.kind === "flex" ? spec.axes : null;
-    if (!axes?.wght) return null;
-    const weight = clamp(spec.weight, axes.wght[0], axes.wght[1]);
+    if (!pull) return pose;
+    const envelope = Math.min(
+      clamp((time - line.arrive) / Math.max(1, line.start - line.arrive), 0, 1),
+      clamp((line.end + 240 - time) / 240, 0, 1)
+    );
+    const distance = Math.min(pull, PERSPECTIVE_PX * 0.48) * envelope * envelope * (3 - 2 * envelope);
+    const x = -yawSin * pitchCos;
+    const y = pitchSin;
     return {
-      weight,
-      thin: Math.max(axes.wght[0], weight - 560),
-      heaviest: Math.min(axes.wght[1], weight + 80),
-      wdth: Array.isArray(axes.wdth),
-      narrow: Array.isArray(axes.wdth) ? Math.max(axes.wdth[0], 78) : 100,
-      wide: Array.isArray(axes.wdth) ? Math.min(axes.wdth[1], 106) : 100
+      ...pose,
+      x: pose.x + (x * Math.cos(roll) + y * Math.sin(roll)) * distance,
+      y: pose.y + (y * Math.cos(roll) - x * Math.sin(roll)) * distance,
+      z: pose.z + yawCos * pitchCos * distance
     };
-  }, "flexOf");
+  }
+  __name(limitLyricZoom, "limitLyricZoom");
+
+  // src/features/motion/motionPulses.mjs
+  var ENERGY_WINDOW_MS = 2e3;
+  var QUIET_SHARE = 0.55;
+  var FULL_SHARE = 0.9;
+  var BETWEEN_LINES = 0.6;
+  var LINE_MARGIN_MS = 250;
+  var smoothstep = /* @__PURE__ */ __name((low, high, value) => {
+    const t = clamp01((value - low) / (high - low));
+    return t * t * (3 - 2 * t);
+  }, "smoothstep");
+  var upperLevel = /* @__PURE__ */ __name((values, count) => {
+    if (!count) return 0;
+    const sorted = Array.from({ length: count }, (_, index) => values[index]).sort((a, b) => a - b);
+    return sorted[Math.min(count - 1, Math.round((count - 1) * 0.9))];
+  }, "upperLevel");
+  var analysisPunches = /* @__PURE__ */ __name((times, strengths) => {
+    const count = Math.min(times?.length || 0, strengths?.length || 0);
+    const punches = new Float32Array(count);
+    if (!count) return punches;
+    const energies = new Float32Array(count);
+    let low = 0;
+    let high = 0;
+    let sum = 0;
+    for (let index = 0; index < count; index += 1) {
+      const time = times[index];
+      while (high < count && times[high] <= time + ENERGY_WINDOW_MS) sum += strengths[high++];
+      while (times[low] < time - ENERGY_WINDOW_MS) sum -= strengths[low++];
+      energies[index] = sum / Math.max(1, high - low);
+    }
+    const loudBeat = Math.max(0.05, upperLevel(strengths, count));
+    const loudPassage = Math.max(0.05, upperLevel(energies, count));
+    for (let index = 0; index < count; index += 1) {
+      punches[index] = Math.min(1, strengths[index] / loudBeat) * smoothstep(QUIET_SHARE, FULL_SHARE, energies[index] / loudPassage);
+    }
+    return punches;
+  }, "analysisPunches");
+  var sungPunches = /* @__PURE__ */ __name((times, strengths, lines, energies = []) => {
+    const count = Math.min(times?.length || 0, strengths?.length || 0);
+    const punches = new Float32Array(count);
+    const sung = (Array.isArray(lines) ? lines : []).map((line, index) => ({ start: line?.start, end: line?.end, energy: Number.isFinite(energies[index]) ? energies[index] : 0.5 })).filter((line) => Number.isFinite(line.start) && Number.isFinite(line.end) && line.end >= line.start).sort((a, b) => a.start - b.start);
+    if (!count || !sung.length) return punches;
+    const first = sung[0].start - LINE_MARGIN_MS;
+    const last = Math.max(...sung.map((line) => line.end)) + LINE_MARGIN_MS;
+    let next = 0;
+    const open = [];
+    for (let index = 0; index < count; index += 1) {
+      const time = times[index];
+      if (time < first || time > last) continue;
+      while (next < sung.length && sung[next].start - LINE_MARGIN_MS <= time) open.push(sung[next++]);
+      for (let at = open.length - 1; at >= 0; at -= 1) if (open[at].end + LINE_MARGIN_MS < time) open.splice(at, 1);
+      const energy = open.length ? Math.max(...open.map((line) => line.energy)) : null;
+      punches[index] = strengths[index] * (energy === null ? BETWEEN_LINES : 0.5 + 0.5 * energy);
+    }
+    return punches;
+  }, "sungPunches");
+  var punchOf = /* @__PURE__ */ __name((pulses, index) => {
+    const value = (pulses?.punches || pulses?.strengths)?.[index];
+    return Number.isFinite(value) ? value : 0;
+  }, "punchOf");
+
+  // src/features/motion/motionCamera.mjs
+  var SHARE_RETURN_MS = 520;
+  var MAX_PUNCH = 1.6;
+  var REST_RETURN_MS = 700;
+  var OUTRO_DRIFT_MS = 16e3;
+  var CUBIC_MOVES = /* @__PURE__ */ new Set(["push", "pull", "through", "orbit", "tumble", "crane", "swoop", "corkscrew", "hop"]);
+  var FORWARD = Object.freeze({ x: 0, y: 0, z: -1 });
+  var lineIndexAt = /* @__PURE__ */ __name((plan, time) => {
+    const lines = plan?.lines || [];
+    let low = 0;
+    let high = lines.length;
+    while (low < high) {
+      const middle = low + high >>> 1;
+      if (lines[middle].arrive <= time) low = middle + 1;
+      else high = middle;
+    }
+    return low - 1;
+  }, "lineIndexAt");
+  var progressAt = /* @__PURE__ */ __name((plan, time, index = lineIndexAt(plan, time)) => {
+    const lines = plan?.lines || [];
+    if (!lines.length) return -1;
+    if (index < 0) return -1 + clamp01((time - (lines[0].arrive - CAMERA_INTRO_MS)) / CAMERA_INTRO_MS);
+    const line = lines[index];
+    const next = lines[index + 1];
+    if (next && time > line.leave) return index + clamp01((time - line.leave) / Math.max(1, next.arrive - line.leave));
+    return index;
+  }, "progressAt");
+  var mixPose = /* @__PURE__ */ __name((from, to, amount) => ({
+    x: lerp(from.x, to.x, amount),
+    y: lerp(from.y, to.y, amount),
+    z: lerp(from.z, to.z, amount),
+    roll: lerp(from.roll, to.roll, amount),
+    // The turn that faces a line on a drum (zero on flat boards).
+    yaw: lerp(from.yaw || 0, to.yaw || 0, amount),
+    pitch: lerp(from.pitch || 0, to.pitch || 0, amount),
+    faceYaw: lerp(from.faceYaw || 0, to.faceYaw || 0, amount),
+    facePitch: lerp(from.facePitch || 0, to.facePitch || 0, amount)
+  }), "mixPose");
+  var holdPose = /* @__PURE__ */ __name((plan, index, time) => {
+    const line = plan.lines[index];
+    const camera = line.camera;
+    const end = Number.isFinite(line.leave) ? line.leave : line.end + 3200;
+    const life = clamp01((time - line.arrive) / Math.max(1, end - line.arrive));
+    const ease = easeInOutSine(life);
+    const push = (line.drift?.z || 0) * ease;
+    const into = camera.push || FORWARD;
+    let pose = {
+      x: camera.x + into.x * push,
+      y: camera.y + into.y * push,
+      z: camera.z + into.z * push,
+      roll: camera.roll + (line.drift?.roll || 0) * (life - 0.5),
+      yaw: camera.yaw || 0,
+      pitch: camera.pitch || 0,
+      faceYaw: camera.yaw || 0,
+      facePitch: camera.pitch || 0
+    };
+    if (line.share && time < line.share.until + SHARE_RETURN_MS) {
+      pose = mixPose(line.share.pose, pose, easeInOutCubic(clamp01((time - line.share.until) / SHARE_RETURN_MS)));
+    }
+    if (line.reveal && time > line.reveal.start) {
+      const amount = easeInOutCubic(clamp01((time - line.reveal.start) / Math.max(1, Math.min(1700, line.reveal.end - line.reveal.start))));
+      pose = mixPose(pose, line.reveal.pose, amount);
+    }
+    if (line.rest && time > line.rest.start) {
+      const rest = line.rest;
+      const until = Number.isFinite(line.leave) ? line.leave : rest.start + OUTRO_DRIFT_MS;
+      const k = clamp01((time - rest.start) / Math.max(1, until - rest.start));
+      const swell = Math.sin(Math.PI * k);
+      pose.roll += rest.roll * easeInOutSine(k);
+      pose.yaw += rest.yaw * swell;
+      pose.pitch += rest.pitch * swell;
+      pose.dolly = -rest.zoom * swell;
+    }
+    if (!Number.isFinite(line.leave) && time > line.outro) pose.z += 700 * easeInOutCubic(clamp01((time - line.outro) / 4200));
+    return pose;
+  }, "holdPose");
+  var recentEvent = /* @__PURE__ */ __name((events, time, window2) => {
+    if (!events?.length) return null;
+    let low = 0;
+    let high = events.length;
+    while (low < high) {
+      const middle = low + high >>> 1;
+      if (events[middle].time <= time) low = middle + 1;
+      else high = middle;
+    }
+    const event = events[low - 1];
+    return event && time - event.time < window2 ? { ...event, since: time - event.time } : null;
+  }, "recentEvent");
+  var beatAt = /* @__PURE__ */ __name((pulses, time) => {
+    if (!pulses?.times?.length) return null;
+    const times = pulses.times;
+    let low = 0;
+    let high = times.length;
+    while (low < high) {
+      const middle = low + high >>> 1;
+      if (times[middle] <= time) low = middle + 1;
+      else high = middle;
+    }
+    const index = low - 1;
+    if (index < 0 || time - times[index] > 450) return null;
+    return { index, since: time - times[index], strength: punchOf(pulses, index) };
+  }, "beatAt");
+  var movePose = /* @__PURE__ */ __name((plan, index, time) => {
+    const line = plan.lines[index];
+    const next = plan.lines[index + 1];
+    const move = line.move;
+    const u = clamp01((time - line.leave) / Math.max(1, next.arrive - line.leave));
+    const from = holdPose(plan, index, line.leave);
+    const to = holdPose(plan, index + 1, next.arrive);
+    const type = move.type;
+    if (type === "cut" || type === "panel") {
+      const pose2 = time >= move.cutAt ? to : from;
+      return { ...pose2, dolly: 0, sway: null, u };
+    }
+    let eased;
+    if (type === "line") eased = easeInOutQuart(u);
+    else if (type === "whip") eased = easeInOutExpo(u);
+    else if (DISSOLVE_ENTERS.has(type) || type === "drift") eased = easeInOutSine(u);
+    else if (CUBIC_MOVES.has(type)) eased = easeInOutCubic(u);
+    else eased = easeInOutExpo(u);
+    const pose = mixPose(from, to, eased);
+    if (type === "through" && move.waypoint) {
+      const half = u < 0.5 ? easeInOutCubic(u / 0.5) : easeInOutCubic((u - 0.5) / 0.5);
+      const a = u < 0.5 ? from : move.waypoint;
+      const b = u < 0.5 ? move.waypoint : to;
+      pose.x = lerp(a.x, b.x, half);
+      pose.y = lerp(a.y, b.y, half);
+    }
+    const rollEase = type === "line" ? eased : DISSOLVE_ENTERS.has(type) || type === "drift" ? easeInOutSine(u) : type === "corkscrew" ? easeInOutCubic(u) : easeInOutQuint(u);
+    pose.roll = lerp(from.roll, to.roll + move.extraRoll, rollEase);
+    const dolly = move.arc * Math.sin(Math.PI * u);
+    pose.z += dolly;
+    const bell = Math.sin(Math.PI * clamp01(type === "whip" ? u : easeInOutSine(u)));
+    return {
+      ...pose,
+      yaw: pose.yaw + move.swing.yaw * bell,
+      pitch: pose.pitch + move.swing.pitch * bell,
+      dolly,
+      sway: { u, dx: to.x - from.x, dy: to.y - from.y, board: type !== "line", whip: type === "whip" },
+      u
+    };
+  }, "movePose");
+  var cameraPose = /* @__PURE__ */ __name((plan, time, pulses = plan?.pulses, index = lineIndexAt(plan, time)) => {
+    const lines = plan?.lines || [];
+    if (!lines.length) return { x: 0, y: 0, z: 0, roll: 0, yaw: 0, pitch: 0, dolly: 0, sway: null, beat: 0 };
+    let pose;
+    const first = lines[0];
+    if (time < first.arrive) {
+      const target = holdPose(plan, 0, first.arrive);
+      const start = { ...target, z: target.z + 900, roll: target.roll - 10 };
+      const amount = easeInOutCubic(clamp01((time - (first.arrive - CAMERA_INTRO_MS)) / CAMERA_INTRO_MS));
+      pose = { ...mixPose(start, target, amount), dolly: 900 * (1 - amount), sway: null };
+      pose.yaw += 24 * (1 - amount);
+      pose.pitch -= 10 * (1 - amount);
+    } else {
+      const line = lines[index];
+      const next = lines[index + 1];
+      if (next && time > line.leave) {
+        pose = movePose(plan, index, time);
+      } else {
+        pose = { dolly: 0, sway: null, ...holdPose(plan, index, time) };
+        const previous = lines[index - 1];
+        const since = time - line.arrive;
+        if (previous && since >= 0 && since < 700 && !["cut", "panel", "fade", "iris", "open"].includes(previous.move?.type)) {
+          const k = since / 700;
+          const spring = Math.sin(k * Math.PI * 2.2) * Math.exp(-k * 4.5);
+          const dx = line.camera.x - previous.camera.x;
+          const dy = line.camera.y - previous.camera.y;
+          const distance = Math.hypot(dx, dy) || 1;
+          const push = Math.min(34, distance * 0.02) * spring;
+          pose.x += dx / distance * push;
+          pose.y += dy / distance * push;
+          pose.roll += clamp((line.camera.roll - previous.camera.roll) * 0.04, -3.5, 3.5) * spring;
+          pose.yaw -= (previous.move?.swing?.yaw || 0) * 0.08 * spring;
+          pose.pitch -= (previous.move?.swing?.pitch || 0) * 0.08 * spring;
+        }
+      }
+    }
+    const mood = cameraMoodOf(plan);
+    const feel = cameraFeelOf(plan);
+    const shake = mood.shake * feel.shake;
+    let shakeX = (Math.sin(time * 71e-5 + 1.3) * 0.6 + Math.sin(time * 153e-5 + 0.4) * 0.4) * 5 * shake;
+    let shakeY = (Math.sin(time * 63e-5 + 2.1) * 0.6 + Math.sin(time * 117e-5) * 0.4) * 4 * shake;
+    pose.roll += Math.sin(time * 43e-5 + 0.7) * 0.32 * shake;
+    pose.yaw += Math.sin(time * 29e-5 + 0.3) * 2.2 * feel.sway;
+    pose.pitch += Math.sin(time * 23e-5 + 1.9) * 1.5 * feel.sway;
+    const slam = recentEvent(plan.slams, time, 220);
+    if (slam) {
+      const k = 1 - slam.since / 220;
+      shakeX += Math.sin(slam.since * 0.11) * slam.strength * k;
+      shakeY += Math.cos(slam.since * 0.13) * slam.strength * k * 0.7;
+      pose.roll += Math.sin(slam.since * 0.08) * 0.09 * slam.strength * k;
+    }
+    const offset = rotate2d(shakeX, shakeY, pose.roll);
+    pose.x += offset.x;
+    pose.y += offset.y;
+    let beatAmount = 0;
+    const beat = beatAt(pulses, time);
+    if (beat && beat.strength > 0) {
+      const punch = Math.min(MAX_PUNCH, beat.strength * mood.punch * (feel.punch ?? 1));
+      beatAmount = punch * Math.exp(-beat.since / 150);
+      pose.z -= 46 * punch * Math.exp(-beat.since / 130);
+      pose.roll += (beat.index % 2 ? 1 : -1) * 0.5 * punch * Math.exp(-beat.since / 160);
+    }
+    pose.beat = beatAmount;
+    if (plan.feel?.turn === 0) pose.roll = 0;
+    const active = lines[index];
+    const shared = active?.share && time < active.share.until ? lines[index - 1] : null;
+    return limitLyricZoom(plan, limitLyricZoom(plan, pose, shared, time), active, time);
+  }, "cameraPose");
+  var boardVisibility = /* @__PURE__ */ __name((board, time) => {
+    const fadeIn = board.index && (board.enter === "cut" || board.enter === "panel" || REVEAL_ENTERS.has(board.enter)) ? 120 : board.enter === "fade" ? 650 : 450;
+    const into = easeOutCubic(clamp01((time - board.appear) / fadeIn));
+    const out = Number.isFinite(board.fadeAt) ? 1 - easeInOutCubic(clamp01((time - board.fadeAt) / Math.max(1, board.fadeEnd - board.fadeAt))) : 1;
+    let rest = 1;
+    for (const window2 of board.rests || []) {
+      if (time <= window2.start || time >= window2.end + REST_RETURN_MS) continue;
+      const away = 1 - easeInOutCubic(clamp01((time - window2.start) / REST_FADE_MS));
+      const back = easeInOutCubic(clamp01((time - window2.end) / REST_RETURN_MS));
+      rest = Math.min(rest, Math.max(away, back));
+    }
+    return into * out * rest;
+  }, "boardVisibility");
+  var restAt = /* @__PURE__ */ __name((plan, time, index = lineIndexAt(plan, time)) => {
+    const lines = plan?.lines || [];
+    if (!lines.length) return 0;
+    if (index < 0) return 1 - easeInOutCubic(clamp01((time - plan.boards[0].appear) / 900));
+    const rest = lines[index].rest;
+    if (!rest || time <= rest.start) return 0;
+    const away = easeInOutCubic(clamp01((time - rest.start) / REST_FADE_MS));
+    const back = Number.isFinite(rest.end) ? easeInOutCubic(clamp01((time - rest.end) / REST_RETURN_MS)) : 0;
+    return away * (1 - back);
+  }, "restAt");
+  var uprightAt = /* @__PURE__ */ __name((plan, time) => {
+    if (!Number.isFinite(time)) return 0;
+    let offset = 0;
+    for (const turn of plan?.uprights || []) {
+      if (turn.from > time) break;
+      offset = time >= turn.until ? turn.offsetTo : turn.offsetFrom + (turn.offsetTo - turn.offsetFrom) * easeInOutCubic(clamp01((time - turn.from) / Math.max(1, turn.until - turn.from)));
+    }
+    return offset;
+  }, "uprightAt");
 
   // src/features/motion/motionBackground.mjs
   var BG_SWAY = Object.freeze({ slow: 3.4, mid: 4.2, fast: 4.8, rap: 4.4 });
@@ -3880,6 +4147,357 @@ body {
     return chosen;
   }, "onBeat");
 
+  // src/lyrics/speakerColors.mjs
+  var IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS = {
+    "MALE 1": "#a8ccff",
+    "MALE 2": "#9ae8d4",
+    "MALE 3": "#bfe8ff",
+    "MALE 4": "#7fb5e6",
+    "MALE 5": "#6cb8b8",
+    "FEMALE 1": "#ffb8c7",
+    "FEMALE 2": "#ffd6b3",
+    "FEMALE 3": "#f6c8ff",
+    "FEMALE 4": "#e6b4d4",
+    "FEMALE 5": "#f6e5a5",
+    "DUET 1": "#e4d8ff",
+    "DUET 2": "#d6e4ff",
+    "DUET 3": "#ffddf2",
+    "DUET 4": "#bfaeff",
+    "DUET 5": "#9d8cf2"
+  };
+  var IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS = {
+    "MALE CUSTOM": "MALE 1",
+    "FEMALE CUSTOM": "FEMALE 1",
+    "DUET CUSTOM": "DUET 1"
+  };
+  var IV_LYRICS_CUSTOM_SPEAKER_FALLBACK_OPTIONS = ["MALE 1", "FEMALE 1", "DUET 1"];
+  var IV_LYRICS_DEFAULT_CUSTOM_SPEAKER_FALLBACK = "MALE 1";
+  var IV_LYRICS_SPEAKER_COLOR_OPTIONS = Object.keys(IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS);
+  var IV_LYRICS_SPEAKER_COLOR_KEY_PREFIX = "multi-vocal-speaker-color-";
+  var IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX = "ivLyrics:visual:";
+  var IV_LYRICS_CREATOR_SPEAKER_COLOR_SETTING = "sync-data-custom-speaker-colors-enabled";
+  var IV_LYRICS_SPEAKER_CLASS_CACHE_LIMIT = 64;
+  var getBuiltInSpeakerColorSettingKey = /* @__PURE__ */ __name((speaker) => IV_LYRICS_SPEAKER_COLOR_KEY_PREFIX + speaker.toLowerCase().replace(/\s+/g, "-"), "getBuiltInSpeakerColorSettingKey");
+  var IV_LYRICS_DEFAULT_SPEAKER_COLOR_SETTINGS = Object.freeze(Object.fromEntries(
+    Object.entries(IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS).map(([speaker, color]) => [getBuiltInSpeakerColorSettingKey(speaker), color])
+  ));
+  function createSpeakerColors({ getVisualSettings, getStorage, getStorageManager, getDefaultTarget }) {
+    const ivLyricsSpeakerClassCache = /* @__PURE__ */ new Map();
+    let ivLyricsSpeakerClassCacheSize = 0;
+    const normalizeIvLyricsSpeakerLabel = /* @__PURE__ */ __name((value) => {
+      const normalized = String(value || "").trim().replace(/[_-]+/g, " ").replace(/\s+/g, " ").toUpperCase();
+      return IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS[normalized] || normalized === "CUSTOM" || IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS[normalized] ? normalized : "";
+    }, "normalizeIvLyricsSpeakerLabel");
+    const normalizeIvLyricsSpeakerFallback = /* @__PURE__ */ __name((fallback, sourceSpeaker = "") => {
+      const normalized = String(fallback || "").trim().replace(/[_-]+/g, " ").replace(/\s+/g, " ").toUpperCase();
+      if (IV_LYRICS_CUSTOM_SPEAKER_FALLBACK_OPTIONS.includes(normalized)) return normalized;
+      const source = normalizeIvLyricsSpeakerLabel(sourceSpeaker);
+      return IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS[source] || "";
+    }, "normalizeIvLyricsSpeakerFallback");
+    const getIvLyricsSpeakerFallback = /* @__PURE__ */ __name((speaker, speakerFallback = "") => {
+      const normalized = normalizeIvLyricsSpeakerLabel(speaker);
+      if (normalized === "CUSTOM") {
+        return normalizeIvLyricsSpeakerFallback(speakerFallback, speaker) || IV_LYRICS_DEFAULT_CUSTOM_SPEAKER_FALLBACK;
+      }
+      return IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS[normalized] || normalized;
+    }, "getIvLyricsSpeakerFallback");
+    const getIvLyricsSpeakerClassName = /* @__PURE__ */ __name((speaker, speakerFallback = "") => {
+      const speakerKey = String(speaker || "");
+      const fallbackKey = String(speakerFallback || "");
+      const cachedFallbacks = ivLyricsSpeakerClassCache.get(speakerKey);
+      if (cachedFallbacks?.has(fallbackKey)) {
+        return cachedFallbacks.get(fallbackKey);
+      }
+      const normalized = normalizeIvLyricsSpeakerLabel(speakerKey);
+      const effectiveSpeaker = getIvLyricsSpeakerFallback(normalized, fallbackKey);
+      const speakerClass = String(effectiveSpeaker || "").trim().toLowerCase().replace(/[_\s]+/g, "-").replace(/[^a-z0-9-]/g, "");
+      if (ivLyricsSpeakerClassCacheSize >= IV_LYRICS_SPEAKER_CLASS_CACHE_LIMIT) {
+        ivLyricsSpeakerClassCache.clear();
+        ivLyricsSpeakerClassCacheSize = 0;
+      }
+      let fallbackCache = ivLyricsSpeakerClassCache.get(speakerKey);
+      if (!fallbackCache) {
+        fallbackCache = /* @__PURE__ */ new Map();
+        ivLyricsSpeakerClassCache.set(speakerKey, fallbackCache);
+      }
+      fallbackCache.set(fallbackKey, speakerClass);
+      ivLyricsSpeakerClassCacheSize += 1;
+      return speakerClass;
+    }, "getIvLyricsSpeakerClassName");
+    const isIvLyricsCustomSpeaker = /* @__PURE__ */ __name((speaker) => normalizeIvLyricsSpeakerLabel(speaker) === "CUSTOM" || !!IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS[normalizeIvLyricsSpeakerLabel(speaker)], "isIvLyricsCustomSpeaker");
+    const getIvLyricsSpeakerColorSettingKey = /* @__PURE__ */ __name((speaker) => {
+      const normalized = getIvLyricsSpeakerFallback(speaker);
+      return normalized ? getBuiltInSpeakerColorSettingKey(normalized) : "";
+    }, "getIvLyricsSpeakerColorSettingKey");
+    const getIvLyricsSpeakerColorCssVariable = /* @__PURE__ */ __name((speaker) => {
+      const settingKey = getIvLyricsSpeakerColorSettingKey(speaker);
+      return settingKey ? `--ivlyrics-${settingKey}` : "";
+    }, "getIvLyricsSpeakerColorCssVariable");
+    const normalizeIvLyricsHexColor = /* @__PURE__ */ __name((value) => {
+      const color = String(value || "").trim();
+      if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase();
+      if (/^#[0-9a-f]{3}$/i.test(color)) {
+        return `#${color.slice(1).split("").map((char) => char + char).join("")}`.toLowerCase();
+      }
+      return "";
+    }, "normalizeIvLyricsHexColor");
+    const readIvLyricsSpeakerColorConfig = /* @__PURE__ */ __name((speaker) => {
+      const normalized = getIvLyricsSpeakerFallback(speaker);
+      if (!normalized) return "";
+      const settingKey = getIvLyricsSpeakerColorSettingKey(normalized);
+      const configured = normalizeIvLyricsHexColor(getVisualSettings()?.[settingKey]);
+      if (configured) return configured;
+      try {
+        const stored = normalizeIvLyricsHexColor(getStorage().getItem(`${IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX}${settingKey}`));
+        if (stored) return stored;
+      } catch {
+      }
+      return IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS[normalized];
+    }, "readIvLyricsSpeakerColorConfig");
+    const setIvLyricsSpeakerColorConfig = /* @__PURE__ */ __name((speaker, color) => {
+      const normalized = getIvLyricsSpeakerFallback(speaker);
+      const normalizedColor = normalizeIvLyricsHexColor(color);
+      if (!normalized || !normalizedColor) return "";
+      const settingKey = getIvLyricsSpeakerColorSettingKey(normalized);
+      const visual = getVisualSettings();
+      if (visual) {
+        visual[settingKey] = normalizedColor;
+      }
+      try {
+        const storageManager = getStorageManager();
+        if (storageManager?.saveConfig) {
+          storageManager.saveConfig(settingKey, normalizedColor);
+        } else {
+          getStorage().setItem(`${IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX}${settingKey}`, normalizedColor);
+        }
+      } catch {
+      }
+      return normalizedColor;
+    }, "setIvLyricsSpeakerColorConfig");
+    const isIvLyricsCreatorSpeakerColorEnabled = /* @__PURE__ */ __name(() => {
+      const configured = getVisualSettings()?.[IV_LYRICS_CREATOR_SPEAKER_COLOR_SETTING];
+      if (typeof configured === "boolean") return configured;
+      if (configured !== void 0 && configured !== null) {
+        return !["false", "0", "off", "no"].includes(String(configured).trim().toLowerCase());
+      }
+      try {
+        const stored = getStorage().getItem(`${IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX}${IV_LYRICS_CREATOR_SPEAKER_COLOR_SETTING}`);
+        if (stored === null) return true;
+        try {
+          return JSON.parse(stored) !== false;
+        } catch {
+          return !["false", "0", "off", "no"].includes(String(stored).trim().toLowerCase());
+        }
+      } catch {
+        return true;
+      }
+    }, "isIvLyricsCreatorSpeakerColorEnabled");
+    const getIvLyricsSpeakerPresentation = /* @__PURE__ */ __name((speaker, speakerColor, speakerFallback = "") => {
+      const normalized = normalizeIvLyricsSpeakerLabel(speaker);
+      const effectiveSpeaker = getIvLyricsSpeakerFallback(normalized, speakerFallback);
+      const creatorColor = isIvLyricsCustomSpeaker(normalized) && isIvLyricsCreatorSpeakerColorEnabled() ? normalizeIvLyricsHexColor(speakerColor) : "";
+      const speakerClass = String(effectiveSpeaker || "").trim().toLowerCase().replace(/[_\s]+/g, "-").replace(/[^a-z0-9-]/g, "");
+      return {
+        speaker: normalized,
+        effectiveSpeaker,
+        speakerClass,
+        creatorColor,
+        color: creatorColor || readIvLyricsSpeakerColorConfig(effectiveSpeaker)
+      };
+    }, "getIvLyricsSpeakerPresentation");
+    const UTILS_IV_LYRICS_SPEAKER_CLASS_CONTRACT = Symbol.for("ivLyrics.speakerColors.classNameContract");
+    const resetIvLyricsSpeakerColorConfig = /* @__PURE__ */ __name(() => {
+      IV_LYRICS_SPEAKER_COLOR_OPTIONS.forEach((speaker) => {
+        const settingKey = getIvLyricsSpeakerColorSettingKey(speaker);
+        const visual = getVisualSettings();
+        if (visual) {
+          visual[settingKey] = IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS[speaker];
+        }
+        try {
+          const storageManager = getStorageManager();
+          if (storageManager?.removeItem) {
+            storageManager.removeItem(`${IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX}${settingKey}`);
+          } else {
+            getStorage().removeItem(`${IV_LYRICS_SPEAKER_COLOR_STORAGE_PREFIX}${settingKey}`);
+          }
+        } catch {
+        }
+      });
+    }, "resetIvLyricsSpeakerColorConfig");
+    const applyIvLyricsSpeakerColorCssVariables = /* @__PURE__ */ __name((target = getDefaultTarget()) => {
+      if (!target?.style) return;
+      IV_LYRICS_SPEAKER_COLOR_OPTIONS.forEach((speaker) => {
+        const cssVariable = getIvLyricsSpeakerColorCssVariable(speaker);
+        const color = readIvLyricsSpeakerColorConfig(speaker);
+        if (cssVariable && color) {
+          target.style.setProperty(cssVariable, color);
+        }
+      });
+    }, "applyIvLyricsSpeakerColorCssVariables");
+    const ivLyricsSpeakerColors = {
+      defaultColors: IV_LYRICS_DEFAULT_SPEAKER_TEXT_COLORS,
+      customFallbacks: IV_LYRICS_LEGACY_CUSTOM_SPEAKER_FALLBACKS,
+      customFallbackOptions: IV_LYRICS_CUSTOM_SPEAKER_FALLBACK_OPTIONS,
+      options: IV_LYRICS_SPEAKER_COLOR_OPTIONS,
+      normalizeSpeaker: normalizeIvLyricsSpeakerLabel,
+      normalizeFallback: normalizeIvLyricsSpeakerFallback,
+      normalizeColor: normalizeIvLyricsHexColor,
+      isCustomSpeaker: isIvLyricsCustomSpeaker,
+      getFallbackSpeaker: getIvLyricsSpeakerFallback,
+      isCreatorColorEnabled: isIvLyricsCreatorSpeakerColorEnabled,
+      getPresentation: getIvLyricsSpeakerPresentation,
+      getSettingKey: getIvLyricsSpeakerColorSettingKey,
+      getCssVariableName: getIvLyricsSpeakerColorCssVariable,
+      getTextColor: readIvLyricsSpeakerColorConfig,
+      setTextColor(speaker, color) {
+        const savedColor = setIvLyricsSpeakerColorConfig(speaker, color);
+        if (savedColor) applyIvLyricsSpeakerColorCssVariables();
+        return savedColor;
+      },
+      resetToDefaults() {
+        resetIvLyricsSpeakerColorConfig();
+        applyIvLyricsSpeakerColorCssVariables();
+      },
+      applyCssVariables: applyIvLyricsSpeakerColorCssVariables
+    };
+    Object.defineProperty(ivLyricsSpeakerColors, UTILS_IV_LYRICS_SPEAKER_CLASS_CONTRACT, {
+      value: Object.freeze({
+        getClassName: getIvLyricsSpeakerClassName,
+        getPresentation: getIvLyricsSpeakerPresentation
+      })
+    });
+    return ivLyricsSpeakerColors;
+  }
+  __name(createSpeakerColors, "createSpeakerColors");
+
+  // src/features/motion/motionPalette.mjs
+  var hexColor = /* @__PURE__ */ __name((value) => {
+    const text = String(value ?? "").trim();
+    return /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : null;
+  }, "hexColor");
+  var parseColor = /* @__PURE__ */ __name((value) => {
+    const text = String(value ?? "").trim();
+    let match = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (match) {
+      const hex = match[1].length === 3 ? match[1].split("").map((digit) => digit + digit).join("") : match[1];
+      return [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+    }
+    match = text.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+    return match ? [match[1], match[2], match[3]].map((part) => clamp(Math.round(Number(part)), 0, 255)) : null;
+  }, "parseColor");
+  var readableLyricColor = /* @__PURE__ */ __name((value) => {
+    const color = hexColor(value);
+    if (!color) return null;
+    const rgb = parseColor(color);
+    const luminance = /* @__PURE__ */ __name(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b, "luminance");
+    const linear = /* @__PURE__ */ __name((channel) => channel <= 10 ? channel / 3294.6 : ((channel / 255 + 0.055) / 1.055) ** 2.4, "linear");
+    if (luminance(rgb.map(linear)) >= 0.2) return color;
+    const softened = rgb.map((channel) => linear(channel));
+    const lift = (0.2 - luminance(softened)) / (1 - luminance(softened));
+    return "#" + softened.map((channel) => {
+      const lifted = channel + (1 - channel) * lift;
+      return Math.ceil((1.055 * lifted ** (1 / 2.4) - 0.055) * 255).toString(16).padStart(2, "0");
+    }).join("");
+  }, "readableLyricColor");
+  var rgbToHsl = /* @__PURE__ */ __name(([red, green, blue]) => {
+    const r = red / 255;
+    const g = green / 255;
+    const b = blue / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const light = (max + min) / 2;
+    if (max === min) return [0, 0, light];
+    const delta = max - min;
+    const saturation = light > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+    let hue;
+    if (max === r) hue = (g - b) / delta + (g < b ? 6 : 0);
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    return [hue / 6, saturation, light];
+  }, "rgbToHsl");
+  var hslToHex = /* @__PURE__ */ __name(([hue, saturation, light]) => {
+    const channel = /* @__PURE__ */ __name((n) => {
+      const k = (n + hue * 12) % 12;
+      const a = saturation * Math.min(light, 1 - light);
+      return Math.round(255 * (light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+    }, "channel");
+    return "#" + [channel(0), channel(8), channel(4)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  }, "hslToHex");
+  var paletteFrom = /* @__PURE__ */ __name((accent, aiPalette) => {
+    const readable = /* @__PURE__ */ __name((rgb) => {
+      const [hue2, saturation2, light] = rgbToHsl(rgb);
+      return hslToHex([hue2, Math.max(saturation2, 0.62), clamp(light, 0.58, 0.72)]);
+    }, "readable");
+    const colourful = /* @__PURE__ */ __name((rgb) => !!rgb && rgbToHsl(rgb)[1] >= 0.08, "colourful");
+    const fromAi = (Array.isArray(aiPalette) ? aiPalette : []).map(parseColor).filter(colourful).map(readable);
+    const cover = parseColor(accent);
+    const first = colourful(cover) ? readable(cover) : fromAi[0] || hslToHex([0.6, 0.62, 0.68]);
+    const [hue, saturation] = rgbToHsl(parseColor(first));
+    const apart = /* @__PURE__ */ __name((colour) => {
+      const distance = Math.abs(rgbToHsl(parseColor(colour))[0] - hue);
+      return Math.min(distance, 1 - distance) >= 0.12;
+    }, "apart");
+    const second = fromAi.find((colour) => colour !== first && apart(colour));
+    return [first, second || hslToHex([(hue + 0.42) % 1, Math.max(0.62, saturation), 0.66])];
+  }, "paletteFrom");
+  var deepOf = /* @__PURE__ */ __name((color) => {
+    const [hue, saturation] = rgbToHsl(parseColor(color) || [255, 92, 160]);
+    return hslToHex([hue, Math.max(0.74, saturation), 0.44]);
+  }, "deepOf");
+
+  // src/features/motion/motionLyricColors.mjs
+  var defaults = createSpeakerColors({ getVisualSettings: /* @__PURE__ */ __name(() => null, "getVisualSettings"), getStorage: /* @__PURE__ */ __name(() => null, "getStorage") });
+  var speakerOf = /* @__PURE__ */ __name((row) => [row?.speaker, row?.["speaker-color"], row?.["speaker-fallback"]], "speakerOf");
+  var inlineSpeakerOf = /* @__PURE__ */ __name((syllable) => [
+    syllable.styleSpeaker,
+    syllable.styleSpeakerColor,
+    syllable.styleSpeakerFallback
+  ], "inlineSpeakerOf");
+  function createMotionLyricColors(lyrics, speakers = defaults) {
+    const customColors = /* @__PURE__ */ new Map();
+    const readable = /* @__PURE__ */ new Map();
+    const keyOf = /* @__PURE__ */ __name(({ speaker, effectiveSpeaker }) => speaker + ":" + effectiveSpeaker, "keyOf");
+    const remember = /* @__PURE__ */ __name((metadata) => {
+      const presentation = speakers.getPresentation(...metadata);
+      const color = presentation.creatorColor;
+      if (!color) return;
+      const key = keyOf(presentation);
+      const first = customColors.get(key);
+      customColors.set(key, first === void 0 || first === color ? color : null);
+    }, "remember");
+    for (const line of lyrics) {
+      const backing = Array.isArray(line?.vocals?.background) ? line.vocals.background : [];
+      for (const voice of [line, line?.vocals?.lead, ...backing]) {
+        if (!voice) continue;
+        remember(speakerOf(voice));
+        for (const syllable of Array.isArray(voice.syllables) ? voice.syllables : []) {
+          if (syllable?.inlineStyle === true) remember(inlineSpeakerOf(syllable));
+        }
+      }
+    }
+    const resolve = /* @__PURE__ */ __name((metadata) => {
+      if (!metadata[0]) return null;
+      const presentation = speakers.getPresentation(...metadata);
+      const color = presentation.creatorColor || customColors.get(keyOf(presentation)) || presentation.color;
+      if (!color) return null;
+      if (!readable.has(color)) readable.set(color, readableLyricColor(color));
+      return readable.get(color);
+    }, "resolve");
+    return {
+      row: /* @__PURE__ */ __name((row, parent) => {
+        const metadata = speakerOf(row);
+        const inherited = speakerOf(parent);
+        if (!metadata[0]) return resolve(inherited);
+        if (parent && speakers.normalizeSpeaker(metadata[0]) === speakers.normalizeSpeaker(inherited[0])) {
+          return resolve([metadata[0], metadata[1] || inherited[1], metadata[2] || inherited[2]]);
+        }
+        return resolve(metadata);
+      }, "row"),
+      inline: /* @__PURE__ */ __name((syllable) => syllable?.inlineStyle === true ? resolve(inlineSpeakerOf(syllable)) : null, "inline")
+    };
+  }
+  __name(createMotionLyricColors, "createMotionLyricColors");
+
   // src/features/motion/motionLyricModel.mjs
   var PSEUDO_KARAOKE_SOURCES = /* @__PURE__ */ new Set(["audio-analysis-pseudo", "spotify-audio-analysis", "line-timing-pseudo"]);
   var SPACE_RE = /\s/u;
@@ -3897,14 +4515,15 @@ body {
     const number = Number(value);
     return Number.isFinite(number) ? number : NaN;
   }, "finiteTime");
-  var timedUnits = /* @__PURE__ */ __name((list) => {
+  var timedUnits = /* @__PURE__ */ __name((list, colors, baseColor) => {
     const syllables = [];
     for (const syllable of Array.isArray(list) ? list : []) {
       const text = String(syllable?.text ?? "");
       const start = finiteTime(syllable?.startTime ?? syllable?.karaokeFillStartTime);
       const end = finiteTime(syllable?.endTime ?? syllable?.karaokeFillEndTime);
       if (!text || !Number.isFinite(start)) continue;
-      syllables.push({ text, start, end: Number.isFinite(end) && end >= start ? end : start });
+      const color = colors?.inline(syllable) || baseColor;
+      syllables.push({ text, start, end: Number.isFinite(end) && end >= start ? end : start, ...color ? { color } : {} });
     }
     return syllables;
   }, "timedUnits");
@@ -3986,7 +4605,7 @@ body {
         }
         if (breaks.has(plainIndex)) pushSpace();
         const start = syllable.start + slice * position;
-        chars.push({ ch: piece, start, end: start + slice, syl: syllableIndex });
+        chars.push({ ch: piece, start, end: start + slice, syl: syllableIndex, ...syllable.color ? { color: syllable.color } : {} });
         position += 1;
         plainIndex += piece.length;
       }
@@ -4099,13 +4718,13 @@ body {
   }, "wordsOf");
   var buildWords = /* @__PURE__ */ __name((line) => wordsOf(leadTextOf(line), leadSyllablesOf(line)), "buildWords");
   var MAX_BACKING_VOICES = 3;
-  var backingOf = /* @__PURE__ */ __name((line) => {
+  var backingOf = /* @__PURE__ */ __name((line, colors) => {
     const parts = Array.isArray(line?.vocals?.background) ? line.vocals.background : [];
     const leadSpeaker = String(line?.vocals?.lead?.speaker || "");
     const voices = [];
     for (const part of parts) {
       if (voices.length >= MAX_BACKING_VOICES) break;
-      const units = timedUnits(part?.syllables);
+      const units = timedUnits(part?.syllables, colors, colors.row(part));
       const words = wordsOf(String(part?.text ?? ""), units);
       if (!words.some((word) => SOUND_RE.test(word.text))) continue;
       const speaker = String(part?.speaker || "");
@@ -4121,12 +4740,15 @@ body {
     }
     return voices;
   }, "backingOf");
-  var buildModel = /* @__PURE__ */ __name((lyrics) => {
+  var buildModel = /* @__PURE__ */ __name((lyrics, speakerColors) => {
     const lines = [];
-    (Array.isArray(lyrics) ? lyrics : []).forEach((line, index) => {
-      let words = buildWords(line);
-      let syllables = leadSyllablesOf(line);
-      let backing = backingOf(line);
+    const rows = Array.isArray(lyrics) ? lyrics : [];
+    const colors = createMotionLyricColors(rows, speakerColors);
+    rows.forEach((line, index) => {
+      const lead = hasLeadVocal(line) ? line.vocals.lead : line;
+      let syllables = timedUnits(lead?.syllables, colors, colors.row(lead, lead === line ? null : line));
+      let words = wordsOf(leadTextOf(line), syllables);
+      let backing = backingOf(line, colors);
       if (!words.some((word) => SOUND_RE.test(word.text))) {
         if (!backing.length) return;
         words = backing[0].words;
@@ -4154,7 +4776,7 @@ body {
   var sameTiming = /* @__PURE__ */ __name((left, right) => left.start === right.start && left.end === right.end, "sameTiming");
   var sameWords = /* @__PURE__ */ __name((left, right) => left.length === right.length && left.every((word, index) => {
     const previous = right[index];
-    return word.text === previous.text && word.joined === previous.joined && sameTiming(word, previous) && word.chars.length === previous.chars.length && word.chars.every((char, position) => char.ch === previous.chars[position].ch && sameTiming(char, previous.chars[position]));
+    return word.text === previous.text && word.joined === previous.joined && sameTiming(word, previous) && word.chars.length === previous.chars.length && word.chars.every((char, position) => char.ch === previous.chars[position].ch && char.color === previous.chars[position].color && sameTiming(char, previous.chars[position]));
   }), "sameWords");
   var sameMotionModelTiming = /* @__PURE__ */ __name((left, right) => left.length === right.length && left.every((line, index) => {
     const previous = right[index];
@@ -4208,7 +4830,9 @@ body {
     const times = analysis?.pulses?.times;
     const strengths = analysis?.pulses?.strengths;
     if (!times?.length || !strengths?.length) return null;
-    return { times: Float64Array.from(times, (seconds) => seconds * 1e3), strengths: Float32Array.from(strengths) };
+    const ms = Float64Array.from(times, (seconds) => seconds * 1e3);
+    const levels = Float32Array.from(strengths);
+    return { times: ms, strengths: levels, punches: analysisPunches(ms, levels), source: "analysis" };
   }, "pulsesInMs");
 
   // src/features/motion/motionSongAnalysis.mjs
@@ -6740,8 +7364,8 @@ body {
     return { model: pieces, direction: { ...direction, shots: split, lines: lineDirections }, typography: pieceTypography };
   }, "expandPieces");
   var compose = /* @__PURE__ */ __name((sourceModel, sourceDirection, options = {}) => {
-    const W = Math.max(320, Number(options.width) || 0);
-    const H = Math.max(240, Number(options.height) || 0);
+    const W = Math.max(1, Number(options.width) || 320);
+    const H = Math.max(1, Number(options.height) || 240);
     const F = clamp(Math.min(W * 0.068, H * 0.118), 34, 136);
     const seed = Number(options.seed) >>> 0 || 1;
     const tempo = normalizeMotionTempo(sourceDirection?.tempo?.tempo);
@@ -6838,7 +7462,11 @@ body {
       comfort,
       feel: feelFor(tempo, comfort)
     };
-    if (!plan.pulses && plan.grid) plan.pulses = { times: Float64Array.from(plan.grid.times), strengths: Float32Array.from(plan.grid.strengths) };
+    if (!plan.pulses && plan.grid) {
+      const times = Float64Array.from(plan.grid.times);
+      const strengths = Float32Array.from(plan.grid.strengths);
+      plan.pulses = { times, strengths, punches: sungPunches(times, strengths, model, lineEnergies(model, null)), source: "words" };
+    }
     if (!plan.lines.length) return { ...plan, flashes: [], slams: [], panels: [], bars: [], interludes: [], cues: [] };
     placeBoards(boards, ctx, seed, plan.feel.turn);
     timeline(plan, ctx);
@@ -8018,67 +8646,6 @@ body {
     return { version: VERSION, source: "local", coverage: 0, mood, tempo, palette: null, shots: refined.shots, lines: refined.lines, shapes: {} };
   }, "localDirection");
 
-  // src/features/motion/motionPalette.mjs
-  var hexColor = /* @__PURE__ */ __name((value) => {
-    const text = String(value ?? "").trim();
-    return /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : null;
-  }, "hexColor");
-  var parseColor = /* @__PURE__ */ __name((value) => {
-    const text = String(value ?? "").trim();
-    let match = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-    if (match) {
-      const hex = match[1].length === 3 ? match[1].split("").map((digit) => digit + digit).join("") : match[1];
-      return [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
-    }
-    match = text.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
-    return match ? [match[1], match[2], match[3]].map((part) => clamp(Math.round(Number(part)), 0, 255)) : null;
-  }, "parseColor");
-  var rgbToHsl = /* @__PURE__ */ __name(([red, green, blue]) => {
-    const r = red / 255;
-    const g = green / 255;
-    const b = blue / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const light = (max + min) / 2;
-    if (max === min) return [0, 0, light];
-    const delta = max - min;
-    const saturation = light > 0.5 ? delta / (2 - max - min) : delta / (max + min);
-    let hue;
-    if (max === r) hue = (g - b) / delta + (g < b ? 6 : 0);
-    else if (max === g) hue = (b - r) / delta + 2;
-    else hue = (r - g) / delta + 4;
-    return [hue / 6, saturation, light];
-  }, "rgbToHsl");
-  var hslToHex = /* @__PURE__ */ __name(([hue, saturation, light]) => {
-    const channel = /* @__PURE__ */ __name((n) => {
-      const k = (n + hue * 12) % 12;
-      const a = saturation * Math.min(light, 1 - light);
-      return Math.round(255 * (light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
-    }, "channel");
-    return "#" + [channel(0), channel(8), channel(4)].map((value) => value.toString(16).padStart(2, "0")).join("");
-  }, "hslToHex");
-  var paletteFrom = /* @__PURE__ */ __name((accent, aiPalette) => {
-    const readable = /* @__PURE__ */ __name((rgb) => {
-      const [hue2, saturation2, light] = rgbToHsl(rgb);
-      return hslToHex([hue2, Math.max(saturation2, 0.62), clamp(light, 0.58, 0.72)]);
-    }, "readable");
-    const colourful = /* @__PURE__ */ __name((rgb) => !!rgb && rgbToHsl(rgb)[1] >= 0.08, "colourful");
-    const fromAi = (Array.isArray(aiPalette) ? aiPalette : []).map(parseColor).filter(colourful).map(readable);
-    const cover = parseColor(accent);
-    const first = colourful(cover) ? readable(cover) : fromAi[0] || hslToHex([0.6, 0.62, 0.68]);
-    const [hue, saturation] = rgbToHsl(parseColor(first));
-    const apart = /* @__PURE__ */ __name((colour) => {
-      const distance = Math.abs(rgbToHsl(parseColor(colour))[0] - hue);
-      return Math.min(distance, 1 - distance) >= 0.12;
-    }, "apart");
-    const second = fromAi.find((colour) => colour !== first && apart(colour));
-    return [first, second || hslToHex([(hue + 0.42) % 1, Math.max(0.62, saturation), 0.66])];
-  }, "paletteFrom");
-  var deepOf = /* @__PURE__ */ __name((color) => {
-    const [hue, saturation] = rgbToHsl(parseColor(color) || [255, 92, 160]);
-    return hslToHex([hue, Math.max(0.74, saturation), 0.44]);
-  }, "deepOf");
-
   // src/features/motion/motionAiDirection.mjs
   var toIndex = /* @__PURE__ */ __name((value) => {
     const number = Number(value);
@@ -8687,6 +9254,8 @@ Rules (the renderer holds the edit to them anyway):
   var engineSerial = 0;
   var createOutlines = /* @__PURE__ */ __name((document, defs, shapedOutlines) => {
     if (!defs || shapedOutlines === false || typeof document?.createElementNS !== "function") return () => "";
+    const webkitBridge = document.defaultView?.webkit?.messageHandlers?.ivLyricsMotion;
+    if (typeof webkitBridge?.postMessage === "function") defs.parentElement?.classList.add("has-text-outline-mask");
     engineSerial += 1;
     const prefix = "ivlyrics-motion-ring-" + engineSerial + "-";
     const filters = /* @__PURE__ */ new Map();
@@ -8710,29 +9279,36 @@ Rules (the renderer holds the edit to them anyway):
       return "url(#" + id + ")";
     };
   }, "createOutlines");
-  var setOutlineText = /* @__PURE__ */ __name((document, element, text, filter) => {
-    if (!filter) {
-      element.textContent = text;
-      return;
-    }
+  var outlineHolder = /* @__PURE__ */ __name((document, element, filter) => {
+    if (!filter) return element;
     element.classList.add("is-shaped");
     const shape = document.createElement("span");
     shape.className = "ivlyrics-motion-shape";
-    shape.style.filter = filter;
-    shape.textContent = text;
+    shape.style.setProperty("--iv-motion-ring", filter);
     element.appendChild(shape);
+    return shape;
+  }, "outlineHolder");
+  var setOutlineText = /* @__PURE__ */ __name((document, element, text, filter) => {
+    const holder = outlineHolder(document, element, filter);
+    holder.textContent = text;
+    return holder;
   }, "setOutlineText");
 
   // src/features/motion/motionBoardDom.mjs
-  function createBoardMount({ document, camera, defs, shapedOutlines }) {
+  var HOLLOW_ACCENTS = /* @__PURE__ */ new Set(["outline", "neon"]);
+  var RING_EM = Object.freeze({ outline: 0.0225, neon: 0.025, trail: 0.014 });
+  function createBoardMount({ document, camera, outlineOf = /* @__PURE__ */ __name(() => "", "outlineOf") }) {
     const shapes = motionShapes;
-    const outlineOf = createOutlines(document, defs, shapedOutlines);
     const mountWord = /* @__PURE__ */ __name((board, line, word, wordIndex, spot, lineEl) => {
       const wordEl = document.createElement("div");
       const kind = spot.spec?.kind;
       const voice = spot.voice ? line.backing[spot.voice - 1] : null;
-      wordEl.className = "ivlyrics-motion-word" + (kind === "light" ? " is-light" : kind === "serif" ? " is-serif" : "") + (spot.emph ? " is-emph" : "") + (voice ? " is-voice is-" + voice.role : "") + (spot.vertical ? " is-upright" : "");
+      const uniformColor = word.chars[0]?.color;
+      const mixedColors = word.chars.some((char) => char.color !== uniformColor);
+      const sourceColor = mixedColors || !!uniformColor;
+      wordEl.className = "ivlyrics-motion-word" + (kind === "light" ? " is-light" : kind === "serif" ? " is-serif" : "") + (spot.emph ? " is-emph" : "") + (voice ? " is-voice is-" + voice.role : "") + (sourceColor ? " has-source-color" : "") + (spot.vertical ? " is-upright" : "");
       wordEl.style.fontSize = round(spot.size) + "px";
+      if (!mixedColors && uniformColor) wordEl.style.setProperty("--iv-motion-source-color", uniformColor);
       wordEl.style.transform = "translate3d(" + round(spot.x) + "px," + round(spot.y) + "px," + round(spot.z || 0) + "px)" + (spot.rot ? " rotate(" + round(spot.rot, 2) + "deg)" : "") + (spot.vertical ? " translate(-50%,-50%)" : " translate(-50%,-56%)");
       applyFont(wordEl, spot.spec || FALLBACK_SPEC);
       if (line.info.rtl) wordEl.dir = "rtl";
@@ -8759,30 +9335,47 @@ Rules (the renderer holds the edit to them anyway):
       } else if (spot.emph && (board.accent === "trail" || board.accent === "spectrum")) {
         box = document.createElement("span");
         box.className = "ivlyrics-motion-trails";
+        const ring = board.accent === "trail" ? outlineOf(Math.max(0.5, spot.size * RING_EM.trail)) : "";
         for (let copy = 3; copy >= 1; copy -= 1) {
           const trail = document.createElement("span");
           trail.className = "ivlyrics-motion-trail";
           trail.style.setProperty("--k", String(copy));
-          trail.textContent = spot.text || word.text;
+          setOutlineText(document, trail, spot.text || word.text, ring);
           box.appendChild(trail);
         }
         wordEl.appendChild(box);
       }
       const solid = document.createElement("span");
       solid.className = "ivlyrics-motion-solid";
+      const hollow = spot.emph && !sourceColor && HOLLOW_ACCENTS.has(board.accent);
+      const ink = hollow ? outlineHolder(document, solid, outlineOf(Math.max(0.75, spot.size * RING_EM[board.accent]))) : solid;
+      const cased = (spot.text || word.text) !== word.text;
+      const textOf2 = /* @__PURE__ */ __name((char) => cased ? char.ch.toLocaleUpperCase() : char.ch, "textOf");
       let chars = null;
       if ((CHAR_FX.has(line.fx) || LETTER_EXITS[board.exit]) && spot.letters !== false) {
-        const cased = (spot.text || word.text) !== word.text;
         solid.classList.add("has-letters");
         chars = word.chars.map((char) => {
           const charEl = document.createElement("span");
           charEl.className = "ivlyrics-motion-char";
-          charEl.textContent = cased ? char.ch.toLocaleUpperCase() : char.ch;
-          solid.appendChild(charEl);
+          charEl.textContent = textOf2(char);
+          if (mixedColors && char.color) charEl.style.color = char.color;
+          ink.appendChild(charEl);
           return { el: charEl, char, text: charEl.textContent, cache: { text: charEl.textContent } };
         });
+      } else if (mixedColors) {
+        let run = null;
+        let color;
+        for (const char of word.chars) {
+          if (!run || color !== char.color) {
+            run = document.createElement("span");
+            color = char.color;
+            if (color) run.style.color = color;
+            ink.appendChild(run);
+          }
+          run.textContent += textOf2(char);
+        }
       } else {
-        solid.textContent = spot.text || word.text;
+        ink.textContent = spot.text || word.text;
       }
       wordEl.appendChild(solid);
       if (spot.emph && board.accent === "spark" && shapes?.createSvg) {
@@ -8793,7 +9386,7 @@ Rules (the renderer holds the edit to them anyway):
         wordEl.appendChild(spark);
       }
       lineEl.appendChild(wordEl);
-      return { el: wordEl, solid, box, spark, chars, word, index: wordIndex, size: spot.size, emph: spot.emph, pulse: spot.emph && (board.accent === "glow" || board.accent === "neon"), flex: flexOf(spot.spec), cache: {} };
+      return { el: wordEl, solid, box, spark, chars, word, index: wordIndex, size: spot.size, emph: spot.emph, sourceColor, pulse: spot.emph && (board.accent === "glow" || board.accent === "neon"), flex: flexOf(spot.spec), cache: {} };
     }, "mountWord");
     const mountBoard = /* @__PURE__ */ __name((plan, index) => {
       const board = plan.boards[index];
@@ -8916,7 +9509,8 @@ Rules (the renderer holds the edit to them anyway):
       write(word.cache, "clip", frameState.clip, (value) => {
         word.solid.style.clipPath = value;
       });
-      write(word.cache, "shadow", frameState.shadow, (value) => {
+      const shadow = word.sourceColor ? "" : frameState.shadow;
+      write(word.cache, "shadow", shadow, (value) => {
         word.solid.style.textShadow = value;
       });
     }, "writeSolid");
@@ -9376,7 +9970,7 @@ Rules (the renderer holds the edit to them anyway):
   __name(createMotionContrast, "createMotionContrast");
 
   // src/features/motion/motionInterludeRenderer.mjs
-  function createInterludeRenderer({ document, interlude, readPlan, readPulses, write }) {
+  function createInterludeRenderer({ document, interlude, readPlan, readPulses, write, outlineOf = /* @__PURE__ */ __name(() => "", "outlineOf") }) {
     let cueCache = {};
     const scenesShown = /* @__PURE__ */ new Map();
     const due = /* @__PURE__ */ new Set();
@@ -9392,6 +9986,7 @@ Rules (the renderer holds the edit to them anyway):
       const source = readPulses() || readPlan()?.pulses;
       if (source?.times?.length) {
         const times = source.times;
+        const levels = source.source === "words" ? source.strengths : source.punches || source.strengths;
         let low = 0;
         let high = times.length;
         while (low < high) {
@@ -9400,7 +9995,8 @@ Rules (the renderer holds the edit to them anyway):
           else high = middle;
         }
         for (let index = low - 1; index >= 0 && time - times[index] <= span && found.length < 16; index -= 1) {
-          found.push({ time: times[index], strength: source.strengths[index] || 0.5 });
+          const strength = levels[index];
+          found.push({ time: times[index], strength: Number.isFinite(strength) ? strength : 0.5 });
         }
         return found;
       }
@@ -9492,7 +10088,8 @@ Rules (the renderer holds the edit to them anyway):
             const row = node("div", "ivlyrics-motion-scene-row" + (index % 2 ? " is-fill" : " is-outline"), field);
             applyFont(row, set.spec);
             row.style.fontSize = round(set.rowSize) + "px";
-            row.textContent = set.unit.repeat(copies);
+            if (index % 2) row.textContent = set.unit.repeat(copies);
+            else setOutlineText(document, row, set.unit.repeat(copies), outlineOf(0.75));
             return part(row);
           });
           break;
@@ -9552,7 +10149,9 @@ Rules (the renderer holds the edit to them anyway):
           const digits = node("div", "ivlyrics-motion-scene-count", el);
           digits.style.fontSize = round(H * 0.42) + "px";
           state.outline = part(node("span", "ivlyrics-motion-scene-digits is-outline", digits));
+          state.outline.text = outlineHolder(document, state.outline.el, outlineOf(1));
           state.fill = part(node("span", "ivlyrics-motion-scene-digits is-fill", digits));
+          state.fill.text = state.fill.el;
           node("div", "ivlyrics-motion-scene-rail", el);
           state.track = part(node("div", "ivlyrics-motion-scene-track", el));
           break;
@@ -9708,7 +10307,7 @@ Rules (the renderer holds the edit to them anyway):
           const left = target - time;
           const text = String(Math.max(0, Math.ceil(left / 1e3)));
           for (const entry of [state.outline, state.fill]) write(entry.cache, "text", text, (value) => {
-            entry.el.textContent = value;
+            entry.text.textContent = value;
           });
           const within = left > 0 ? 1 - left % 1e3 / 1e3 : 1;
           const enter = easeOutExpo(clamp01(within * 4));
@@ -9836,7 +10435,8 @@ Rules (the renderer holds the edit to them anyway):
     scheduleTimer,
     cancelTimer
   }) {
-    const mountBoard = createBoardMount({ document, camera, defs, shapedOutlines });
+    const outlineOf = createOutlines(document, defs, shapedOutlines);
+    const mountBoard = createBoardMount({ document, camera, outlineOf });
     let plan = null;
     let boardWindows = [];
     const visibleBoards = /* @__PURE__ */ new Set();
@@ -9873,7 +10473,8 @@ Rules (the renderer holds the edit to them anyway):
       interlude,
       readPlan: /* @__PURE__ */ __name(() => plan, "readPlan"),
       readPulses: /* @__PURE__ */ __name(() => pulses, "readPulses"),
-      write
+      write,
+      outlineOf
     });
     const contrast = createMotionContrast({
       document,
@@ -10253,23 +10854,33 @@ Rules (the renderer holds the edit to them anyway):
     browser,
     requestDirection,
     onStatus,
+    enabled,
     song: { trackUri, signature, model, title, artist, songLang, typography, tempo, take, seedBase },
     inputs: { ready, sound, coverRef, sizeRef, measureRef }
   }) {
-    const { useEffect, useRef, useState } = react;
+    const { useEffect, useLayoutEffect, useRef, useState } = react;
     const [ai, setAi] = useState({ key: "", status: "idle", raw: null });
     const [showFailure, setShowFailure] = useState(null);
-    const matches = ai.key === signature && ai.take === take;
+    const requestRef = useRef(null);
+    const matches = enabled && ai.key === signature && ai.take === take;
     const loading = matches && ai.status === "loading";
+    useLayoutEffect(() => () => requestRef.current?.abort(), [enabled, signature, take, ready]);
     useEffect(() => {
+      if (!enabled) {
+        setAi((current) => current.key ? { key: "", status: "idle", raw: null } : current);
+        setShowFailure(null);
+        return void 0;
+      }
       if (!model.length || !trackUri || !ready) return void 0;
       const controller = new AbortController();
+      requestRef.current = controller;
       const { signal } = controller;
       const identity = { key: signature, take, requestId: signal };
       setAi((current) => ({
         ...identity,
         status: "loading",
-        raw: current.key === signature ? current.raw : null
+        raw: current.key === signature ? current.raw : null,
+        rawTake: current.key === signature ? current.rawTake : 0
       }));
       const requestTempo = motionDirector.tempoOf(model, pulsesInMs(sound)) || tempo;
       const energy = lineEnergies(model, sound);
@@ -10290,14 +10901,15 @@ Rules (the renderer holds the edit to them anyway):
         setAi((current) => ({
           ...identity,
           status: result.status,
-          raw: result.raw || (current.key === signature && result.status === "failed" ? current.raw : null)
+          raw: result.raw || (current.key === signature && result.status === "failed" ? current.raw : null),
+          rawTake: result.raw ? take : current.rawTake
         }));
         if (result.status === "failed") {
           console.warn("[ivLyrics motion] AI direction failed:", result.error);
           setShowFailure(signal);
         }
         result.revised?.then((better) => {
-          if (!signal.aborted && better) setAi({ ...identity, status: "ready", raw: better });
+          if (!signal.aborted && better) setAi({ ...identity, status: "ready", raw: better, rawTake: take });
         });
       }, "receive");
       requestDirection({
@@ -10313,8 +10925,11 @@ Rules (the renderer holds the edit to them anyway):
         retake: take,
         signal
       }).then(receive);
-      return () => controller.abort();
-    }, [signature, take, ready]);
+      return () => {
+        controller.abort();
+        if (requestRef.current === controller) requestRef.current = null;
+      };
+    }, [enabled, signature, take, ready]);
     useEffect(() => {
       if (!showFailure) return void 0;
       const timer = browser.setTimeout(() => setShowFailure(null), FAILED_NOTICE_MS);
@@ -10346,7 +10961,7 @@ Rules (the renderer holds the edit to them anyway):
       reportedRef.current = null;
       if (reported) reported.notify({ phase: "idle", uri: reported.uri, requestId: reported.requestId });
     }, []);
-    return { ai, loading, showFailure: matches && showFailure === ai.requestId };
+    return { ai: enabled ? ai : null, loading, showFailure: matches && showFailure === ai.requestId };
   }
   __name(useMotionStageDirection, "useMotionStageDirection");
 
@@ -10364,7 +10979,22 @@ Rules (the renderer holds the edit to them anyway):
     const ANALYSIS_WAIT_MS = 700;
     const COVER_WAIT_MS = 1200;
     const t = /* @__PURE__ */ __name((key, fallback) => translate(key) || fallback, "t");
-    return react.memo(({ lyrics = [], trackUri = "", accent = "", isPlaying = false, title = "", artist = "", onStatus = null, motion = null, retake = 0, cover = "" }) => {
+    return react.memo(({
+      lyrics = [],
+      trackUri = "",
+      accent = "",
+      isPlaying = false,
+      title = "",
+      artist = "",
+      onStatus = null,
+      motion = null,
+      aiEnabled = true,
+      retake = 0,
+      localRetake,
+      cover = "",
+      speakerColors,
+      speakerColorsRevision
+    }) => {
       const rootRef = useRef(null);
       const viewportRef = useRef(null);
       const cameraRef = useRef(null);
@@ -10390,14 +11020,14 @@ Rules (the renderer holds the edit to them anyway):
       sizeRef.current = size;
       const modelRef = useRef({ signature: "", lines: [] });
       const model = useMemo(() => {
-        const lines = buildModel(lyrics);
+        const lines = buildModel(lyrics, speakerColors);
         const signature2 = trackUri + "" + modelSignature(lines);
         const current = modelRef.current;
         if (signature2 !== current.signature || !sameMotionModelTiming(lines, current.lines)) {
           modelRef.current = { signature: signature2, lines };
         }
         return modelRef.current.lines;
-      }, [lyrics, trackUri]);
+      }, [lyrics, trackUri, speakerColors, speakerColorsRevision]);
       const signature = modelRef.current.signature;
       const songLang = useMemo(() => {
         try {
@@ -10408,7 +11038,8 @@ Rules (the renderer holds the edit to them anyway):
       }, [signature]);
       const typography = useMemo(() => motionType?.typographyOf?.(model, songLang) || [], [model, songLang]);
       const take = Math.max(0, Math.floor(Number(retake) || 0));
-      const seedBase = hashString(trackUri) + Math.imul(take, 7919) >>> 0;
+      const trackSeed = hashString(trackUri);
+      const seedBase = trackSeed + Math.imul(take, 7919) >>> 0;
       const comfortKey = [motion?.intensity || "", motion?.rotation || "", motion?.safe === true ? "safe" : ""].join("|");
       const comfort = useMemo(() => comfortOf(motion), [comfortKey]);
       useLayoutEffect(() => {
@@ -10474,6 +11105,7 @@ Rules (the renderer holds the edit to them anyway):
       const planAnalysis = analysis.planned ? currentAnalysis : null;
       const tempo = useMemo(() => motionDirector?.tempoOf?.(model, pulsesInMs(planAnalysis)) || null, [model, planAnalysis]);
       useEffect(() => {
+        if (!aiEnabled) return void 0;
         let cancelled = false;
         if (!cover) {
           setCoverInfo({ url: "", colors: null, settled: true });
@@ -10492,7 +11124,7 @@ Rules (the renderer holds the edit to them anyway):
           cancelled = true;
           browser.clearTimeout(timer);
         };
-      }, [cover]);
+      }, [aiEnabled, cover]);
       const coverSettled = !cover || coverInfo.url === cover && coverInfo.settled;
       const coverRef = useRef(null);
       coverRef.current = coverInfo.url === cover ? coverInfo.colors : null;
@@ -10502,20 +11134,31 @@ Rules (the renderer holds the edit to them anyway):
         browser,
         requestDirection,
         onStatus,
+        enabled: aiEnabled,
         song: { trackUri, signature, model, title, artist, songLang, typography, tempo, take, seedBase },
         inputs: { ready: analysisSettled && coverSettled, sound: currentAnalysis, coverRef, sizeRef, measureRef }
       });
-      const chosen = useMemo(() => {
+      const aiFellBack = ai?.key === signature && (ai.status === "off" || ai.status === "failed");
+      const settledLocal = !aiEnabled || aiFellBack;
+      const localTake = localRetake == null ? take : localRetake + (aiFellBack ? ai.take : 0);
+      const localSeed = trackSeed + Math.imul(localTake, 7919) >>> 0;
+      const local = useMemo(() => {
         const director = motionDirector;
         if (!director || !model.length) return null;
-        const options = { seed: seedBase, energy: lineEnergies(model, planAnalysis), tempo };
-        if (ai.key === signature && ai.raw) return { direction: director.normalizeDirection(ai.raw, model, options), seed: seedBase };
-        if (ai.key === signature && (ai.status === "off" || ai.status === "failed")) {
+        const options = { seed: localSeed, energy: lineEnergies(model, planAnalysis), tempo };
+        if (settledLocal) {
           const best = bestLocalDirection(model, options, { typography, songLang, analysis: planAnalysis });
           if (best) return best;
         }
-        return { direction: director.localDirection(model, options), seed: seedBase };
-      }, [ai, signature, model, seedBase, planAnalysis, tempo, typography, songLang]);
+        return { direction: director.localDirection(model, options), seed: localSeed };
+      }, [settledLocal, model, localSeed, planAnalysis, tempo, typography, songLang]);
+      const raw = ai?.key === signature ? ai.raw : null;
+      const aiSeed = trackSeed + Math.imul(ai?.rawTake, 7919) >>> 0;
+      const chosen = useMemo(() => {
+        if (!raw || !motionDirector) return local;
+        const options = { seed: aiSeed, energy: lineEnergies(model, planAnalysis), tempo };
+        return { direction: motionDirector.normalizeDirection(raw, model, options), seed: aiSeed };
+      }, [raw, local, model, aiSeed, planAnalysis, tempo]);
       const direction = chosen?.direction || null;
       const planSeed = chosen?.seed ?? seedBase;
       const palette = useMemo(() => paletteFrom(accent, direction?.palette), [accent, direction]);
@@ -10542,7 +11185,7 @@ Rules (the renderer holds the edit to them anyway):
         };
       }, [needsKey]);
       const fontsReady = fonts.key === needsKey && fonts.epoch > 0;
-      const planReady = analysis.uri === trackUri && analysis.status !== "loading" && fontsReady;
+      const planReady = analysisSettled && (fontsReady || !aiEnabled);
       const plan = useMemo(() => {
         if (!planReady || !size.width || !size.height || !direction) return null;
         return compose(model, direction, {
@@ -10565,10 +11208,11 @@ Rules (the renderer holds the edit to them anyway):
       useEffect(() => {
         const sizeKey = size.width + "x" + size.height;
         const shown = shownRef.current;
-        const soft = !!plan && shown?.model === model && shown.size === sizeKey;
-        shownRef.current = plan ? { model, size: sizeKey } : null;
+        if (!plan && shown?.trackUri === trackUri && shown.model === model) return;
+        const soft = !!plan && shown?.model === model && shown.size === sizeKey && shown.aiEnabled === aiEnabled;
+        shownRef.current = plan ? { model, size: sizeKey, trackUri, aiEnabled } : null;
         engineRef.current?.setPlan(plan, trackUri, { soft });
-      }, [plan, trackUri, model, size.width, size.height]);
+      }, [plan, trackUri, model, size.width, size.height, aiEnabled]);
       useEffect(() => {
         engineRef.current?.setPulses(pulsesInMs(currentAnalysis));
       }, [currentAnalysis]);
