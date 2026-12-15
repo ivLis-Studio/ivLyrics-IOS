@@ -118,14 +118,26 @@ actor AiLyricsRepository {
     }
     var calls = 0
     var fails = false
+    private var pendingFailure: CheckedContinuation<Void, Never>?
+    var hasPendingFailure: Bool { pendingFailure != nil }
     func setFails(_ value: Bool) { fails = value }
+    func finishFailedRequest() {
+        let continuation = pendingFailure
+        pendingFailure = nil
+        continuation?.resume()
+    }
     // Puts each reading on its first unit, so a split from AI is recognizable.
     func loadTimedPronunciation(track: TrackSnapshot, result: LyricsResult, settings: SnapshotStub, sourceLang: String,
                                 onStarted: @escaping @MainActor @Sendable () -> Void = {}) async -> TimedPronunciationResponse {
         calls += 1
+        let shouldFail = fails
         await onStarted()
+        if shouldFail {
+            // Hold the response until the test has observed the loading state.
+            await withCheckedContinuation { pendingFailure = $0 }
+            return .init(requestKey: "", parts: [:], logs: [], announced: true, hadError: true, errorMessage: "x")
+        }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        if fails { return .init(requestKey: "", parts: [:], logs: [], announced: true, hadError: true, errorMessage: "x") }
         var parts: [String: [String]] = [:]
         for item in PronunciationFirst.timingItems(result) {
             parts[item.key] = [item.pronunciation] + Array(repeating: "", count: item.units.count - 1)
@@ -168,6 +180,14 @@ private func syl(_ text: String, _ start: Int64, _ end: Int64) -> LyricsLine.Syl
     LyricsLine.Syllable(text: text, startTimeMs: start, endTimeMs: end)
 }
 private func settle() async { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+@MainActor private func waitUntil(_ message: String, _ condition: @MainActor () async -> Bool) async {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(6)
+    while !(await condition()) {
+        guard clock.now < deadline else { fatalError(message) }
+        try? await clock.sleep(for: .milliseconds(10))
+    }
+}
 
 @main struct ViewModelChecks {
     @MainActor static func main() async {
@@ -225,9 +245,10 @@ private func settle() async { try? await Task.sleep(nanoseconds: 1_000_000_000) 
         var another = retimed
         another.lines[0].pronunciationText = "유루사레루요"
         probe.lyricsResult = another
-        try? await Task.sleep(nanoseconds: 760_000_000)
+        await waitUntil("The failing pronunciation request did not start") { await probe.aiRepository.hasPendingFailure }
         expect(probe.pronunciationSyncLoading && probe.lyricsGenerationLoadingText == "loading.pronunciation_sync", "loading shown while AI works")
-        await settle()
+        await probe.aiRepository.finishFailedRequest()
+        await waitUntil("The failed pronunciation request did not finish") { probe.pronunciationSyncFailed }
         expect(probe.pronunciationSyncFailed && probe.lyricsGenerationStatus?.failed == true
                && probe.lyricsGenerationStatus?.text == "status.pronunciation_sync_failed", "failure is shown")
         expect(probe.displayLyricsResult.lines[0].syllables.map(\.text).joined() == "유루사레루요", "approximate timing stays")
