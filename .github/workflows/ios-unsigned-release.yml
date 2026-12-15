@@ -62,6 +62,9 @@ jobs:
           sudo xcode-select -s "$SELECTED_XCODE/Contents/Developer"
           xcodebuild -version
 
+      - name: Test release metadata generation
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Validate translations
         run: python3 scripts/validate-i18n.py
 
@@ -166,6 +169,7 @@ jobs:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           AI_MODEL: ${{ secrets.AI_MODEL }}
           AI_TIMEOUT_SECONDS: "300"
+          RELEASE_NOTES_REQUIRE_AI: "true"
         run: python3 .github/scripts/generate_release_metadata.py
 
       - name: Upload workflow artifact
