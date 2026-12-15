@@ -20,6 +20,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "2.0.24",
+          "buildVersion": "99",
+          "date": "2026-12-15",
+          "localizedDescription": "v2.0.24는 가사 표시와 동기화 정확도를 개선하고, Motion 가사에서 AI 연출과 내장 연출을 선택할 수 있도록 했습니다. LRCLIB의 누락된 공백과 한자 부수 문자를 올바르게 처리해 캐시 및 커뮤니티 동기화 이후에도 표시와 타이밍이 유지됩니다. 또한 Motion 시각 효과를 다듬고, 릴리스 및 검증 자동화의 안정성을 개선했습니다.\n\nv2.0.24 improves lyric display and synchronization accuracy, and adds a choice between AI-driven and built-in Motion lyric direction. Missing LRCLIB spaces and CJK radical characters are handled correctly while preserving cache and community-sync compatibility. This release also refines Motion visuals and improves release and validation automation reliability.",
+          "downloadURL": "https://github.com/ivLis-Studio/ivLyrics-IOS/releases/download/v2.0.24/ivLyrics-IOS-v2.0.24-unsigned.ipa",
+          "size": 15158410,
+          "sha256": "2c68541c7417d91c5bfb7c78fd0a7e1fcc418010363b1029e692cfe9ca999bb0",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.0.23",
           "buildVersion": "97",
           "date": "2026-11-27",
