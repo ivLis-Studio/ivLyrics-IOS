@@ -94,6 +94,23 @@ private func savedSource(id: Int64 = 42, text: String = "Alpha\nBeta", fingerpri
     return SyncDataResult(syncBody: ["version": 2, "source": source, "lines": syncLines], provider: "lrclib", contributors: [])
 }
 
+// The same saved source with a different second line, for record 41290393.
+private func withVerse(_ saved: SyncDataResult, _ verse: [String: Any]) -> SyncDataResult {
+    var sync = saved
+    var lines = sync.syncBody["lines"] as! [[String: Any]]
+    lines[1] = verse
+    sync.syncBody["lines"] = lines
+    return sync
+}
+
+private func times(_ count: Int, from first: Double) -> [Double] {
+    (0..<count).map { first + Double($0) / 10 }
+}
+
+private func startsMs(_ count: Int, from first: Int64) -> [Int64] {
+    (0..<count).map { first + Int64($0) * 100 }
+}
+
 @main
 private struct LrclibPlaybackChecks {
     static func main() async throws {
@@ -108,6 +125,74 @@ private struct LrclibPlaybackChecks {
         let pinned = savedSource()
         var spotify = SpotifyTrackMatch(json: ["name": "Song", "artists": [["name": "Artist"]]], requireIsrc: false)!
         spotify.englishTitle = "English Song"; spotify.englishArtist = "Artist"
+
+        let spacingFixture = try String(contentsOfFile: CommandLine.arguments[3], encoding: .utf8)
+        let payload = try JSONSerialization.jsonObject(with: Data(spacingFixture.utf8)) as! [String: Any]
+        let song = TrackSnapshot(title: payload["trackName"] as! String, artist: payload["artistName"] as! String,
+                                 album: payload["albumName"] as! String, durationMs: 261_500)
+        LrclibFixtureProtocol.reset { _ in .init(body: spacingFixture) }
+        let lyrics = try await repo.synced(track: song)
+        let expected = (payload["plainLyrics"] as! String).components(separatedBy: "\n")
+        check(lyrics?.lines.map(\.text) == expected, "LRCLIB 41290393 should restore spaces, got: \(lyrics?.lines.map(\.text) ?? [])")
+        check(lyrics?.lines.map(\.startTimeMs) == [0, 9180], "Line timestamps unchanged")
+        let manualCandidate = try await repo.candidate(track: song, custom: "")!
+        let manualLyrics = try await repo.manualLyrics(candidate: manualCandidate)
+        check(manualLyrics.lines.map(\.text) == expected, "Manual LRCLIB restores the same spaces")
+        let savedText = (payload["syncedLyrics"] as! String).components(separatedBy: "\n")
+            .map { String($0.split(separator: "]", maxSplits: 1)[1]) }.joined(separator: "\n")
+        let saved = savedSource(id: 41290393, text: savedText)
+        let savedKaraoke = try await repo.karaoke(track: song, sync: saved)
+        check(savedKaraoke?.lines.map(\.startTimeMs) == [1000, 6000], "Saved source timing still applies")
+        check(savedKaraoke?.lines.map(\.text) == expected,
+              "Sync-applied lines show the restored spaces, got: \(savedKaraoke?.lines.map(\.text) ?? [])")
+        let verse = savedKaraoke?.lines.last?.syllables ?? []
+        check(verse.count == 40 && verse[5..<9].map(\.text) == ["'", "s ", "o", "n "] && verse.last?.text == "?",
+              "Each gap stays with the character before it, got: \(verse.map(\.text))")
+        check(verse.map(\.startTimeMs) == startsMs(40, from: 6000), "Character timing unchanged")
+
+        let wordStarts = [9.18, 10.08, 10.24, 10.36, 10.84, 11.12, 11.32, 11.58, 11.84, 12.08, 12.3]
+        let wordTimes = zip([7, 2, 3, 5, 3, 3, 4, 2, 3, 3, 5], wordStarts).flatMap { Array(repeating: $1, count: $0) }
+        let words = try await repo.karaoke(track: song, sync: withVerse(saved,
+            ["start": 15, "end": 54, "granularity": "word", "chars": wordTimes]))?.lines.last?.syllables ?? []
+        check(words.map(\.text) == ["Satan's ", "on ", "our ", "side, ", "why ", "not ", "join ", "us ", "for ", "the ", "ride?"],
+              "Word timing ends each word with its restored space, got: \(words.map(\.text))")
+        check(words.map(\.startTimeMs) == wordStarts.map { Int64(($0 * 1000).rounded()) }, "Word timing unchanged")
+
+        let parts: [[String: Any]] = [
+            ["id": "a", "role": "lead", "ranges": [["start": 15, "end": 54]], "chars": times(40, from: 10)],
+            ["id": "b", "role": "background", "ranges": [["start": 15, "end": 21], ["start": 50, "end": 54]], "join": [1],
+             "chars": times(12, from: 10.5)],
+            ["id": "c", "role": "background", "ranges": [["start": 22, "end": 26]], "chars": times(5, from: 11)],
+        ]
+        let vocal = try await repo.karaoke(track: song, sync: withVerse(saved,
+            ["start": 15, "end": 54, "chars": times(40, from: 10), "parallel": ["parts": parts]]))?.lines.last
+        check(vocal?.text == expected[1] && vocal?.vocalParts.map(\.text) == [expected[1], "Satan's ride?", "on our"],
+              "Vocal parts show restored spaces inside ranges only, got: \(vocal?.vocalParts.map(\.text) ?? [])")
+        check(vocal?.vocalParts.last?.syllables.map(\.text) == ["o", "n ", "o", "u", "r"]
+              && vocal?.vocalParts.first?.syllables.map(\.startTimeMs) == startsMs(40, from: 10000),
+              "Part timing unchanged and no gap after a range's last character")
+
+        // A plain LRCLIB result cached before the sync was published still takes it after a disk round trip.
+        let shown = try await repo.synced(track: song)!
+        let cached = await repo.diskRoundTrip(shown)
+        check(cached?.lines.map(\.text) == expected && cached?.lines.map(\.syncSourceText) == savedText.components(separatedBy: "\n"),
+              "Disk cache keeps the shown and the timed text")
+        let reapplied = SyncDataApplier.applyWithDiagnostics(baseLyrics: cached?.lines ?? [], syncBody: saved.syncBody, track: song)
+        check(reapplied.lines.map(\.text) == expected && reapplied.lines.map(\.startTimeMs) == [1000, 6000],
+              "Cached LRCLIB lines still take saved timing: \(reapplied.diagnostics)")
+        let policy = shown.withSelection(providerId: "lrclib", selectionPolicyKey: "provider-policy-v2|fixture")
+        let reusesCurrent = await repo.reusesDiskEntry(await repo.marked(policy))
+        let reusesStale = await repo.reusesDiskEntry(policy)
+        let reusesManual = await repo.reusesDiskEntry(policy.withSelection(providerId: "lrclib", selectionPolicyKey: "manual"))
+        check(reusesCurrent && !reusesStale && reusesManual,
+              "LRCLIB lyrics cached before their spaces were restored reload, while a manual choice stays")
+
+        let edge = candidateBody(plain: "Go,  go!\n你好世界\nOther word?\nunrelated row\ntwo words",
+                                 synced: "[00:01.00]Go, go!\n[00:02.00]\n[00:03.00]你好世界\n[00:04.00]Otherword!\n[00:05.00]twowords")
+        LrclibFixtureProtocol.reset { _ in .init(body: edge) }
+        let edgeLyrics = try await repo.synced(track: track)
+        check(edgeLyrics?.lines.map(\.text) == ["Go,  go!", "", "你好世界", "Otherword!", "two words"],
+              "Restore only missing whitespace on matching lines")
 
         // Every miss in the entire custom stage precedes the first official ID GET.
         LrclibFixtureProtocol.reset { request in

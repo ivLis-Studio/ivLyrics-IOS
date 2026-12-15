@@ -220,12 +220,19 @@ actor LyricsRepository {
     }
 
     private func markProviderLyricsNormalized(_ result: LyricsResult) -> LyricsResult {
-        OpenLyricsProvider.markEntitiesDecoded(in: result)
+        var marked = OpenLyricsProvider.markEntitiesDecoded(in: result)
+        if marked.providerId == "lrclib", !marked.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision) {
+            marked.selectionPolicyKey += LrcParser.lrclibTextCacheRevision
+        }
+        return marked
     }
 
     private func reusableDiskCachedLyrics(_ key: String) -> LyricsResult? {
         guard let result = diskCache.get(key) else { return nil }
-        guard OpenLyricsProvider.canReuseCachedResult(result) else {
+        // A manual LRCLIB choice is kept, since reloading it would lose the user's selection.
+        let lrclibTextIsCurrent = result.providerId != "lrclib" || result.selectionPolicyKey == "manual"
+            || result.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision)
+        guard OpenLyricsProvider.canReuseCachedResult(result), lrclibTextIsCurrent else {
             diskCache.remove(key)
             return nil
         }
@@ -1030,8 +1037,11 @@ actor LyricsRepository {
         if candidate.instrumental, !candidate.hasLyrics { return nil }
 
         let duration = secondsToMs(candidate.durationSeconds, fallbackDurationMs: track.durationMs)
-        let syncedLines = LrcParser.parseSynced(candidate.syncedLyrics, durationMs: duration)
         var plainLines = LrcParser.parsePlain(candidate.plainLyrics)
+        // Shown lines get back the spaces LRCLIB's timed text lost, while sync offsets keep indexing that text.
+        let syncedLines = LrcParser.restoreLrclibSpacing(
+            LrcParser.parseSynced(candidate.syncedLyrics, durationMs: duration), plain: plainLines
+        )
         if plainLines.isEmpty, !syncedLines.isEmpty {
             plainLines = syncedLines.map { demoteLine($0, type: AppSettings.lyricsTypePlain) }
         }
@@ -1192,9 +1202,11 @@ actor LyricsRepository {
             throw NSError(domain: "ivLyrics.LyricsRepository", code: -1, userInfo: [NSLocalizedDescriptionKey: ui("repo.lyrics_not_found", settings: settings)])
         }
         let lineSynced = candidate.useSyncedLyrics()
+        let plain = LrcParser.parsePlain(candidate.plainLyrics)
+        let duration = secondsToMs(candidate.durationSeconds, fallbackDurationMs: track?.durationMs ?? 0)
         let lines = lineSynced
-            ? LrcParser.parseSynced(candidate.syncedLyrics, durationMs: secondsToMs(candidate.durationSeconds, fallbackDurationMs: track?.durationMs ?? 0))
-            : LrcParser.parsePlain(candidate.plainLyrics)
+            ? LrcParser.restoreLrclibSpacing(LrcParser.parseSynced(candidate.syncedLyrics, durationMs: duration), plain: plain)
+            : plain
         if lines.isEmpty {
             return LyricsResult.empty(ui(candidate.instrumental ? "repo.instrumental" : "repo.no_renderable_lyrics", settings: settings))
         }

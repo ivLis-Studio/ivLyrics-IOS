@@ -61,6 +61,7 @@ settings_code += section(settings, "        func isLyricsTypeEnabled(", "       
 
 production = "import Foundation\nimport Combine\n" + settings_code
 production += models[:models.index("enum AppStatus:")]
+production += section(repo, "private extension ManualLrclibCandidate", "private final class LrclibCandidate")
 production += section(repo, "private final class LrclibCandidate", "private struct SpotifyTokenResponse")
 production += """
 // The on-disk implementation is real; its root/pruning policy is isolated here.
@@ -71,6 +72,11 @@ enum LyricsDiskCachePolicy {
     static func lockFileAccess() { lock.lock() }
     static func unlockFileAccess() { lock.unlock() }
     static func prune(rootDirectory: URL? = nil) {}
+}
+// Open Lyrics entity decoding is not part of these checks.
+enum OpenLyricsProvider {
+    static func markEntitiesDecoded(in result: LyricsResult) -> LyricsResult { result }
+    static func canReuseCachedResult(_ result: LyricsResult) -> Bool { true }
 }
 """
 disk = (SRC / "DiskCaches.swift").read_text()
@@ -90,6 +96,7 @@ production += """
     private var openDbClears = 0
     init(client: LrclibHTTPClient) { lrclibClient = client }
     private func ui(_ key: String, settings: AppSettings.Snapshot) -> String { key }
+    private func putMemoryCachedLyrics(_ key: String, result: LyricsResult) { cache.insert(result, forKey: key) }
     private func clearOpenDbCache() { openDbClears += 1 }
     private func markSyncDataServerCacheBypass(_ isrc: String) {}
     private func syncDataCacheKeyPrefix(_ isrc: String) -> String { isrc }
@@ -102,9 +109,11 @@ production += """
     }
 """
 for start, end in [
+    ("    private func markProviderLyricsNormalized(", "    private func privacySafeContributorFallback("),
     ("    func updateLrclibEndpoint(", "    private func availableSyncDataProviderIds("),
     ("    private func loadLrclibVariants(", "    private func demotedResult("),
     ("    private func demoteLine(", "    func searchManualLrclib("),
+    ("    func loadManualLrclibCandidate(", "    private func ui("),
     ("    private func findLrclibPlaybackCandidate(", "    func hydrateSpotifyTrackMetadata("),
     ("    private func buildSpotifyLrclibSearchTrack(", "    private func hydratedTrack("),
     ("    private func searchManualLrclibCandidates(", "    private func fetchSyncData("),
@@ -118,10 +127,25 @@ production += """
     func candidate(track: TrackSnapshot, spotify: SpotifyTrackMatch? = nil, sync: SyncDataResult? = nil, custom: String = "https://mirror.test/api") async throws -> LrclibCandidate? {
         try await findLrclibPlaybackCandidate(track: track, spotifyMatch: spotify, syncData: sync.map(SyncDataCandidateContext.init), customEndpoint: custom, log: { _ in })
     }
+    func synced(track: TrackSnapshot) async throws -> LyricsResult? {
+        try await loadLrclibVariants(track: track, spotifyMatch: nil, syncData: nil, isrc: "", spotifyTrackId: "", settings: .init(), log: { _ in })?.synced
+    }
     func karaoke(track: TrackSnapshot, sync: SyncDataResult) async throws -> LyricsResult? {
         try await loadLrclibVariants(track: track, spotifyMatch: nil, syncData: sync, isrc: "USABC1234567", spotifyTrackId: "track", settings: .init(lrclibCustomEndpoint: "https://mirror.test/api"), log: { _ in })?.karaoke
     }
+    func diskRoundTrip(_ result: LyricsResult) -> LyricsResult? {
+        diskCache.put("round-trip", result: result)
+        return diskCache.get("round-trip")
+    }
+    func marked(_ result: LyricsResult) -> LyricsResult { markProviderLyricsNormalized(result) }
+    func reusesDiskEntry(_ result: LyricsResult) -> Bool {
+        diskCache.put("revision", result: result)
+        return reusableDiskCachedLyrics("revision") != nil
+    }
     func manual() async throws { _ = try await searchManualLrclibCandidates(title: "Song", artist: "Artist", log: { _ in }) }
+    func manualLyrics(candidate: LrclibCandidate) async throws -> LyricsResult {
+        try await loadManualLrclibCandidate(track: nil, selected: ManualLrclibCandidate(candidate: candidate), settings: .init())
+    }
     func manualID() async { _ = await fetchLrclibCandidateById(42, log: { _ in }) }
     func seed(_ key: String) {
         let result = LyricsResult(lines: [.init(startTimeMs: 0, endTimeMs: 1000, text: "Cached")], providerLabel: "LRCLIB", detail: "", karaoke: false)
@@ -190,7 +214,8 @@ with tempfile.TemporaryDirectory(prefix="swift-checks-", dir=work_root) as direc
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        subprocess.run([str(work / "checks"), str(work / "cache"), f"http://127.0.0.1:{server.server_port}"], check=True, timeout=60)
+        subprocess.run([str(work / "checks"), str(work / "cache"), f"http://127.0.0.1:{server.server_port}",
+                        str(ROOT / "scripts/fixtures/lrclib-41290393.json")], check=True, timeout=60)
     finally:
         server.shutdown()
         server.server_close()

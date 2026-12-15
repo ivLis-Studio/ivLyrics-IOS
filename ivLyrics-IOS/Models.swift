@@ -364,6 +364,9 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
     var pronunciationText: String
     var translationText: String
     var furiganaText: String
+    // LRCLIB can time a line whose text lost its spaces. Community sync offsets
+    // index that timed text, kept here when the shown text adds whitespace to it.
+    var sourceText: String?
 
     init(
         startTimeMs: Int64,
@@ -377,7 +380,8 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
         vocalParts: [VocalPart] = [],
         pronunciationText: String = "",
         translationText: String = "",
-        furiganaText: String = ""
+        furiganaText: String = "",
+        sourceText: String? = nil
     ) {
         self.startTimeMs = max(0, startTimeMs)
         self.endTimeMs = max(max(0, startTimeMs), endTimeMs)
@@ -391,10 +395,16 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
         self.pronunciationText = pronunciationText
         self.translationText = translationText
         self.furiganaText = furiganaText
+        self.sourceText = sourceText
     }
 
     var isTimed: Bool {
         startTimeMs > 0 || endTimeMs > startTimeMs
+    }
+
+    /// The text that community sync offsets and fingerprints refer to.
+    var syncSourceText: String {
+        sourceText ?? text
     }
 
     func withSupplements(pronunciation: String, translation: String, furigana: String? = nil) -> LyricsLine {
@@ -410,7 +420,8 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
             vocalParts: vocalParts,
             pronunciationText: pronunciation,
             translationText: translation,
-            furiganaText: furigana ?? furiganaText
+            furiganaText: furigana ?? furiganaText,
+            sourceText: sourceText
         )
     }
 
@@ -579,7 +590,7 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, startTimeMs, endTimeMs, text, syllables, speaker, speakerColor, speakerFallback, kind, vocalParts
-        case pronunciationText, translationText, furiganaText
+        case pronunciationText, translationText, furiganaText, sourceText
     }
 
     init(from decoder: Decoder) throws {
@@ -599,6 +610,7 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
         pronunciationText = try container.decodeIfPresent(String.self, forKey: .pronunciationText) ?? ""
         translationText = try container.decodeIfPresent(String.self, forKey: .translationText) ?? ""
         furiganaText = try container.decodeIfPresent(String.self, forKey: .furiganaText) ?? ""
+        sourceText = try container.decodeIfPresent(String.self, forKey: .sourceText)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -616,6 +628,7 @@ struct LyricsLine: Identifiable, Codable, Equatable, Sendable {
         try container.encode(pronunciationText, forKey: .pronunciationText)
         try container.encode(translationText, forKey: .translationText)
         try container.encode(furiganaText, forKey: .furiganaText)
+        try container.encodeIfPresent(sourceText, forKey: .sourceText)
     }
 }
 

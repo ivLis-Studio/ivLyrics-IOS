@@ -31,11 +31,18 @@ assert "try Task.checkCancellation()" not in load
 for start, end in [
     ("    private func shouldRevalidateCachedResult(", "    func loadLyrics("),
     ("    private func applySyncData(", "    func clearCache() {"),
-    ("    func loadManualLrclibCandidate(", "    func validateSpotifyCredentials("),
 ]:
-    # Cache clearing changed; policy, timing application and manual selection did not.
+    # Cache clearing changed; policy and timing application did not.
     if end in current and end in baseline:
         assert section(current, start, end) == section(baseline, start, end)
+# Manual LRCLIB loading can repair parsed text; its selection and caching stay the same.
+for start, end in [
+    ("    func loadManualLrclibCandidate(", "        let lineSynced ="),
+    ("        if lines.isEmpty {", "    private func ui("),
+]:
+    sources = [section(source, "    func loadManualLrclibCandidate(", "    func validateSpotifyCredentials(")
+               for source in (current, baseline)]
+    assert section(sources[0], start, end) == section(sources[1], start, end)
 provider = section(current, "    private func loadProviderVariants(", "    private func loadLrclibVariants(")
 # Open Lyrics, lrc.red, LyricsPlus and Unison each forward the load context.
 assert provider.count("syncDataLoad: syncDataLoad") == 4

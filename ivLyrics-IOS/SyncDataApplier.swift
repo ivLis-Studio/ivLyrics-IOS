@@ -40,7 +40,7 @@ enum SyncDataApplier {
         let hasSourceLineShape = !(readIntArray(source?["lineCharCounts"]).isEmpty)
         let version = intValue(syncBody["version"], fallback: 1)
         let normalizeParentheticalLines = version >= 2 || hasSourceLineShape
-        let baseLines = getBaseLyricLines(baseLyrics, normalizeParentheticalLines: normalizeParentheticalLines)
+        let baseLines = getBaseLyricLines(baseLyrics.map(\.syncSourceText), normalizeParentheticalLines: normalizeParentheticalLines)
         guard !baseLines.isEmpty else {
             return .empty("base lyrics became empty after normalization")
         }
@@ -93,6 +93,12 @@ enum SyncDataApplier {
 
         let fullChars = IvLyricsUtilities.splitChars(baseLines.joined())
         syncLines = normalizeParallelParts(syncLines, fullChars: fullChars)
+        // Rendered text shows these gaps, while every index still refers to fullChars.
+        let gaps = sourceGaps(
+            sourceLines: baseLines,
+            displayLines: getBaseLyricLines(baseLyrics.map(\.text), normalizeParentheticalLines: normalizeParentheticalLines),
+            charCount: fullChars.count
+        )
         diagnostics.append("char map: fullChars=\(fullChars.count)")
 
         var result: [LyricsLine] = []
@@ -105,18 +111,18 @@ enum SyncDataApplier {
             }
 
             let nextLine = nextUsableLine(syncLines, startIndex: index + 1, fullCharCount: fullChars.count)
-            let lineText = joinChars(fullChars, start: line.start, end: line.end)
+            let lineText = joinDisplayChars(fullChars, gaps: gaps, start: line.start, end: line.end)
             var lineStartMs = secondsToMs(line.chars[0])
             var lineEndMs = nextLine?.chars.first.map(secondsToMs) ?? (secondsToMs(line.chars[line.chars.count - 1]) + 2_000)
             let lineDurationSec = Double(lineEndMs - lineStartMs) / 1000.0
             let avgCharDuration = max(0.2, lineDurationSec / Double(max(1, line.chars.count)))
             let lastCharMaxDuration = max(0.5, min(1.5, avgCharDuration * 2.5))
 
-            let timedLine = buildLineSyllables(line: line, lineText: lineText, lineEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
+            let timedLine = buildLineSyllables(line: line, fullChars: fullChars, gaps: gaps, lineEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
             guard !timedLine.syllables.isEmpty else { continue }
             lineEndMs = timedLine.endTimeMs
 
-            let vocalParts = buildVocalParts(line: line, fullChars: fullChars, fallbackEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
+            let vocalParts = buildVocalParts(line: line, fullChars: fullChars, gaps: gaps, fallbackEndMs: lineEndMs, lastCharMaxDuration: lastCharMaxDuration)
             if vocalParts.count > 1 {
                 let leadPart = vocalParts.first { $0.role == "lead" } ?? vocalParts[0]
                 for part in vocalParts {
@@ -189,9 +195,8 @@ enum SyncDataApplier {
         return 0
     }
 
-    private static func buildLineSyllables(line: SyncLine, lineText: String, lineEndMs: Int64, lastCharMaxDuration: Double) -> TimedSyllables {
-        let chars = IvLyricsUtilities.splitChars(lineText)
-        let charCount = min(line.chars.count, chars.count)
+    private static func buildLineSyllables(line: SyncLine, fullChars: [String], gaps: [String], lineEndMs: Int64, lastCharMaxDuration: Double) -> TimedSyllables {
+        let charCount = min(line.chars.count, line.end - line.start + 1)
         guard charCount > 0 else {
             return TimedSyllables(syllables: [], endTimeMs: lineEndMs)
         }
@@ -215,7 +220,8 @@ enum SyncDataApplier {
                 adjustedEndMs = charEndMs
             }
             syllables.append(styledSyllable(
-                text: chars[charIndex],
+                // A shown gap stays with the character before it, so it ends that word.
+                text: fullChars[line.start + charIndex] + (charIndex < charCount - 1 ? gaps[line.start + charIndex] : ""),
                 startTimeMs: charStartMs,
                 endTimeMs: charEndMs,
                 absoluteIndex: line.start + charIndex,
@@ -335,11 +341,11 @@ enum SyncDataApplier {
         return nil
     }
 
-    private static func buildVocalParts(line: SyncLine, fullChars: [String], fallbackEndMs: Int64, lastCharMaxDuration: Double) -> [LyricsLine.VocalPart] {
-        line.parts.compactMap { buildVocalPart(part: $0, line: line, fullChars: fullChars, fallbackEndMs: fallbackEndMs, lastCharMaxDuration: lastCharMaxDuration) }
+    private static func buildVocalParts(line: SyncLine, fullChars: [String], gaps: [String], fallbackEndMs: Int64, lastCharMaxDuration: Double) -> [LyricsLine.VocalPart] {
+        line.parts.compactMap { buildVocalPart(part: $0, line: line, fullChars: fullChars, gaps: gaps, fallbackEndMs: fallbackEndMs, lastCharMaxDuration: lastCharMaxDuration) }
     }
 
-    private static func buildVocalPart(part: ParallelPart, line: SyncLine, fullChars: [String], fallbackEndMs: Int64, lastCharMaxDuration: Double) -> LyricsLine.VocalPart? {
+    private static func buildVocalPart(part: ParallelPart, line: SyncLine, fullChars: [String], gaps: [String], fallbackEndMs: Int64, lastCharMaxDuration: Double) -> LyricsLine.VocalPart? {
         guard !part.ranges.isEmpty, !part.chars.isEmpty else { return nil }
         var syllables: [LyricsLine.Syllable] = []
         var partCharIndex = 0
@@ -377,7 +383,8 @@ enum SyncDataApplier {
                     charEndMs = min(fallbackEndMs, charStartMs + Int64((lastCharMaxDuration * 1000).rounded()))
                 }
                 syllables.append(styledSyllable(
-                    text: fullChars[sourceIndex],
+                    // Range joins add their own space, so no gap follows a range's last character.
+                    text: fullChars[sourceIndex] + (sourceIndex < range.end ? gaps[sourceIndex] : ""),
                     startTimeMs: charStartMs,
                     endTimeMs: charEndMs,
                     absoluteIndex: sourceIndex,
@@ -783,14 +790,30 @@ enum SyncDataApplier {
         return 0
     }
 
-    private static func getBaseLyricLines(_ lines: [LyricsLine], normalizeParentheticalLines: Bool) -> [String] {
-        var result = lines.map { $0.text.nfc().trimmed }
+    private static func getBaseLyricLines(_ texts: [String], normalizeParentheticalLines: Bool) -> [String] {
+        var result = texts.map { $0.nfc().trimmed }
             .filter { !$0.isEmpty }
             .map { normalizeParentheticalLines ? IvLyricsUtilities.stripStandaloneParentheticalLine($0) : $0 }
         if normalizeParentheticalLines {
             result = IvLyricsUtilities.normalizeStandaloneParentheticalBlocks(result)
         }
         return result.map { $0.nfc().trimmed }.filter { !$0.isEmpty }
+    }
+
+    // A line can show more whitespace than its sync source text. For each source
+    // character, this keeps the whitespace shown after it.
+    private static func sourceGaps(sourceLines: [String], displayLines: [String], charCount: Int) -> [String] {
+        var gaps = Array(repeating: "", count: charCount)
+        guard sourceLines.count == displayLines.count else { return gaps }
+        var offset = 0
+        for (source, display) in zip(sourceLines, displayLines) {
+            let added = source == display ? [] : LrcParser.addedWhitespace(source: source, display: display)
+            for (index, gap) in added.enumerated() where offset + index < charCount {
+                gaps[offset + index] = gap
+            }
+            offset += source.unicodeScalars.count
+        }
+        return gaps
     }
 
     private static func trimWhitespaceSyllables(_ syllables: [LyricsLine.Syllable]) -> [LyricsLine.Syllable] {
@@ -874,6 +897,15 @@ enum SyncDataApplier {
         let safeEnd = min(chars.count - 1, end)
         guard safeStart <= safeEnd else { return "" }
         return chars[safeStart...safeEnd].joined()
+    }
+
+    // Source characters start..end with the whitespace shown between them.
+    private static func joinDisplayChars(_ chars: [String], gaps: [String], start: Int, end: Int) -> String {
+        guard !chars.isEmpty, start <= end else { return "" }
+        let safeStart = max(0, start)
+        let safeEnd = min(chars.count - 1, end)
+        guard safeStart <= safeEnd else { return "" }
+        return (safeStart...safeEnd).map { $0 < safeEnd ? chars[$0] + gaps[$0] : chars[$0] }.joined()
     }
 
     private static func countRangeChars(_ ranges: [RangeValue]) -> Int {

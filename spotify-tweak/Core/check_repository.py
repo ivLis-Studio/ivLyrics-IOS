@@ -116,7 +116,8 @@ import Foundation
         let loaded = try await repository.loadLyrics(track: remote, settings: settings)
         check(loaded.result.providerId == "lrclib" && loaded.result.lines.map(\.text) == ["ABC", "DEF"], "The original full repository selects LRCLIB lyrics")
         check(loaded.result.lines.first?.startTimeMs == 1000 && !loaded.result.karaoke, "Original LRC parser timing survives selection")
-        check(loaded.result.selectionPolicyKey == settings.lyricsProviderPolicySignature, "Repository uses the module's read-only selection policy")
+        check(loaded.result.selectionPolicyKey == settings.lyricsProviderPolicySignature + LrcParser.lrclibTextCacheRevision,
+              "Repository uses the module's read-only selection policy")
 
         let coreStorage = root.appendingPathComponent("module")
         let coreDomain = CoreRepository.persistenceDomain(for: coreStorage)
