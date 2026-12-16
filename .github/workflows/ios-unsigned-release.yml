@@ -136,6 +136,9 @@ jobs:
             exit 1
           fi
           version_name="${release_tag#v}"
+          # The project's build number, shared with the App Store archive. A new version must
+          # build above every published build (release_build_number.py).
+          build_number="$(python3 .github/scripts/release_build_number.py "$version_name")"
           if release_target="$(git rev-parse --verify "${release_tag}^{commit}" 2>/dev/null)"; then
             tag_exists=true
           else
@@ -146,13 +149,14 @@ jobs:
           echo "release_target=$release_target" >> "$GITHUB_OUTPUT"
           echo "tag_exists=$tag_exists" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
           echo "artifact_name=ivLyrics-IOS-${release_tag}-release" >> "$GITHUB_OUTPUT"
 
       - name: Build unsigned IPA
         id: package
         env:
           VERSION_NAME: ${{ steps.release.outputs.version_name }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          BUILD_NUMBER: ${{ steps.release.outputs.build_number }}
           RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
         run: scripts/build-unsigned-ipa.sh "$RUNNER_TEMP/release"
 

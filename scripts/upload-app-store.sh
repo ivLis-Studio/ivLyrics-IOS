@@ -1,8 +1,9 @@
 #!/bin/bash
 # Archives the App Store build and uploads it to App Store Connect.
-#   DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer VERSION_NAME=2.0.7 BUILD_NUMBER=80 scripts/upload-app-store.sh
+#   DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer VERSION_NAME=2.0.7 scripts/upload-app-store.sh
 # Use a released Xcode: App Store Connect rejects uploads built with beta toolchains. Signing is automatic
-# through the Xcode account for the team; BUILD_NUMBER must exceed every build already uploaded.
+# through the Xcode account for the team. BUILD_NUMBER defaults to the project's CURRENT_PROJECT_VERSION,
+# the number the GitHub IPA of the same version also carries; it must exceed every build already uploaded.
 # IVLYRICS_DISTRIBUTION=appstore leaves out the GitHub update checker and the Discord account features
 # (see AppDistribution in Utilities.swift). The GitHub/AltStore IPA keeps building with the default "github".
 set -euo pipefail
@@ -14,7 +15,7 @@ fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_NAME="${VERSION_NAME:?Set VERSION_NAME, for example 2.0.7}"
-BUILD_NUMBER="${BUILD_NUMBER:?Set BUILD_NUMBER above the last App Store Connect build}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(python3 "${ROOT_DIR}/.github/scripts/release_build_number.py")}"
 TEAM_ID="${TEAM_ID:-7NT8ZLSW2P}"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ivlyrics-app-store.XXXXXX")"
 ARCHIVE_PATH="${WORK_DIR}/ivLyrics-IOS.xcarchive"
