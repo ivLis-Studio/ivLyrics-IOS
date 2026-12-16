@@ -1,5 +1,55 @@
 import Foundation
 
+/// Orders this app's releases. The version decides, and the build number only orders builds of
+/// the same version: an App Store build and a GitHub IPA of one version can carry different
+/// build numbers, so a higher build of an older version is never an update.
+enum AppVersionOrder {
+    static func isNewer(latestName: String, latestCode: Int, currentName: String, currentCode: Int) -> Bool {
+        let latest = parts(latestName)
+        let current = parts(currentName)
+        if !latest.isEmpty, !current.isEmpty {
+            let order = compare(latest, current)
+            if order != 0 {
+                return order > 0
+            }
+        }
+        return latestCode > 0 && latestCode > currentCode
+    }
+
+    /// -1, 0 or 1 as the left version is lower, equal or higher. Missing parts count as 0.
+    static func compare(_ left: String, _ right: String) -> Int {
+        compare(parts(left), parts(right))
+    }
+
+    private static func compare(_ left: [String], _ right: [String]) -> Int {
+        for index in 0..<max(left.count, right.count) {
+            let result = comparePart(index < left.count ? left[index] : "0", index < right.count ? right[index] : "0")
+            if result != 0 {
+                return result
+            }
+        }
+        return 0
+    }
+
+    private static func parts(_ value: String) -> [String] {
+        value.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    private static func comparePart(_ left: String, _ right: String) -> Int {
+        if let a = Int64(left), let b = Int64(right) {
+            return a == b ? 0 : (a < b ? -1 : 1)
+        }
+        switch left.localizedCaseInsensitiveCompare(right) {
+        case .orderedAscending:
+            return -1
+        case .orderedDescending:
+            return 1
+        default:
+            return 0
+        }
+    }
+}
+
 struct AppUpdateInfo: Equatable, Identifiable, Sendable {
     var id: String { releaseURL.isEmpty ? tag : releaseURL }
 
@@ -52,10 +102,8 @@ final class UpdateChecker {
 
         let currentCode = currentVersionCode()
         let currentName = currentVersionName()
-        var newer = latestVersionCode > currentCode
-        if latestVersionCode <= 0 {
-            newer = compareVersions(latestVersionName, currentName) > 0
-        }
+        let newer = AppVersionOrder.isNewer(latestName: latestVersionName, latestCode: latestVersionCode,
+                                            currentName: currentName, currentCode: currentCode)
 
         return AppUpdateInfo(
             updateAvailable: newer,
@@ -162,41 +210,6 @@ final class UpdateChecker {
     private func versionName(fromTag tag: String) -> String {
         let value = tag.trimmed
         return value.hasPrefix("v") || value.hasPrefix("V") ? String(value.dropFirst()) : value
-    }
-
-    private func compareVersions(_ left: String, _ right: String) -> Int {
-        let leftParts = versionParts(left)
-        let rightParts = versionParts(right)
-        let count = max(leftParts.count, rightParts.count)
-        for index in 0..<count {
-            let a = index < leftParts.count ? leftParts[index] : "0"
-            let b = index < rightParts.count ? rightParts[index] : "0"
-            let result = compareVersionPart(a, b)
-            if result != 0 {
-                return result
-            }
-        }
-        return 0
-    }
-
-    private func versionParts(_ value: String) -> [String] {
-        value.components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-    }
-
-    private func compareVersionPart(_ left: String, _ right: String) -> Int {
-        if let a = Int64(left), let b = Int64(right) {
-            return a == b ? 0 : (a < b ? -1 : 1)
-        }
-        let result = left.localizedCaseInsensitiveCompare(right)
-        switch result {
-        case .orderedAscending:
-            return -1
-        case .orderedDescending:
-            return 1
-        default:
-            return 0
-        }
     }
 
     private func stringValue(_ value: Any?) -> String {

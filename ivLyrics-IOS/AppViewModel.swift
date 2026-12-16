@@ -3439,6 +3439,11 @@ final class AppViewModel: ObservableObject {
     func maybeStartAutomaticUpdateCheck() {
         // App Store installs update through the App Store, never from GitHub IPAs.
         guard !AppDistribution.isAppStore, !automaticUpdateCheckStarted else { return }
+#if DEBUG
+        // Fixture runs (UI tests, screenshots) replay a fixed track offline. A release published
+        // on GitHub must not put an update dialog over the screen they check.
+        if DebugKaraokeFixture.isEnabled { return }
+#endif
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let last = Int64(defaults.double(forKey: keyLastAutoUpdateCheckMs))
         guard now - last >= autoUpdateCheckIntervalMs else { return }
