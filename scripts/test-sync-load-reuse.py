@@ -30,7 +30,10 @@ assert "syncDataLoad.isrc = TrackSnapshot.normalizeIsrc(isrc)" in load
 assert "try Task.checkCancellation()" not in load
 for start, end in [
     ("    private func shouldRevalidateCachedResult(", "    func loadLyrics("),
-    ("    private func applySyncData(", "    func clearCache() {"),
+    # Mixed TTML supplies separate source rows to demotedResult. Compare the
+    # unchanged sync application and line conversion on either side of it.
+    ("    private func applySyncData(", "    private func demotedResult("),
+    ("    private func demoteLine(", "    func clearCache() {"),
 ]:
     # Cache clearing changed; policy and timing application did not.
     if end in current and end in baseline:
@@ -99,6 +102,7 @@ def repo(source, name, original):
     return f"actor {name} {{\n" + redaction + constants + context + clear + fetch + cache_keys + r'''
     let syncDataBase = "https://fixture.invalid/sync", syncDataRequestVersion = "20260701"
     let syncDataResponseCache = FixtureCache(), diskCache = FixtureCache(), cache = MemoryFixture()
+    let lrcRedRecordIsrcs = MemoryFixture()
     private var loads: [String: SyncDataLoadContext] = [:]
     var requests: [[String: String]] = [], body = "live-public", failures = 0, parseFailures = 0
     var blocked = false, continuation: CheckedContinuation<Void, Never>?

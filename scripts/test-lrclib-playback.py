@@ -84,6 +84,7 @@ production += disk[disk.index("nonisolated final class LyricsDiskCache:"):]
 production += "\nprivate actor PlaybackProbe {\n"
 production += section(repo, "    private struct ProviderVariants", "    private var cache =")
 production += section(repo, "    private var activeSyncDataLoads:", "    init() {")
+production += next(line for line in repo.splitlines() if "private var lrcRedRecordIsrcs =" in line) + "\n"
 production += """
     private let lrclibBase = LrclibEndpoint.officialBase
     private let networkRequestTimeout: TimeInterval = 47, lrclibSignatureTimeout: TimeInterval = 18

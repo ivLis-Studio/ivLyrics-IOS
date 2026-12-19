@@ -487,7 +487,7 @@ enum OpenLyricsProvider {
 
     private static func variants(from parsed: UnisonLyricsProvider.ExternalParsedLyrics) -> ParsedVariants? {
         guard !parsed.lines.isEmpty else { return nil }
-        let plain = parsed.lines.map {
+        let plain = (parsed.plainLines ?? parsed.lines).map {
             LyricsLine(startTimeMs: 0, endTimeMs: 0, text: $0.text)
         }
         if parsed.karaoke {

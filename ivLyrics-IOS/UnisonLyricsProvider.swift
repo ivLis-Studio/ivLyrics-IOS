@@ -64,12 +64,14 @@ enum UnisonLyricsProvider {
     struct FetchOutcome: Sendable {
         var result: LyricsResult?
         var logs: [String]
+        var plainLines: [LyricsLine]? = nil
     }
 
     struct ExternalParsedLyrics: Sendable {
         var lines: [LyricsLine]
         var karaoke: Bool
         var synced: Bool
+        var plainLines: [LyricsLine]? = nil
     }
 
     static func parseExternalLyrics(
@@ -91,7 +93,7 @@ enum UnisonLyricsProvider {
                 message: "Unsupported external lyrics format: \(format.trimmed.isEmpty ? "unknown" : format)"
             )
         }
-        return ExternalParsedLyrics(lines: parsed.lines, karaoke: parsed.karaoke, synced: parsed.synced)
+        return ExternalParsedLyrics(lines: parsed.lines, karaoke: parsed.karaoke, synced: parsed.synced, plainLines: parsed.plainLines)
     }
 
     static func fetch(
@@ -126,7 +128,8 @@ enum UnisonLyricsProvider {
                 isrc: isrc,
                 spotifyTrackId: spotifyTrackId
             ),
-            logs: logs
+            logs: logs,
+            plainLines: parsed.plainLines
         )
     }
 
@@ -269,26 +272,36 @@ enum UnisonLyricsProvider {
             }
         }
 
+        let isPlain = builder.roots.first.map { attribute($0, "timing").trimmed.lowercased() == "none" } ?? false
+        var plainRows: [(text: String, speaker: SpeakerPresentation)] = []
         var parsedLines: [ParsedLine] = []
         let paragraphs = elements(named: "p", roots: builder.roots)
         for (lineIndex, paragraph) in paragraphs.enumerated() {
-            let startTime = parseTimeMs(attribute(paragraph, "begin")) ?? 0
-            let endTime: Int64
-            if let explicitEnd = parseTimeMs(attribute(paragraph, "end")) {
-                endTime = explicitEnd
-            } else if let duration = parseTimeMs(attribute(paragraph, "dur")) {
-                endTime = startTime + duration
-            } else {
-                endTime = startTime + 2500
+            let lineAgent = attribute(paragraph, "agent")
+            addAgentIfNeeded(lineAgent, order: &agentOrder)
+            let lineSpeaker = speakerPresentation(lineAgent, order: agentOrder)
+            var start = isPlain ? nil : parseTimeMs(attribute(paragraph, "begin"))
+            var spanEnd: Int64?
+            if !isPlain, start == nil {
+                for span in elements(named: "span", roots: childElements(paragraph.contents)) {
+                    guard let begin = parseTimeMs(attribute(span, "begin")) else { continue }
+                    start = min(start ?? begin, begin)
+                    if let end = authoredEnd(span, start: begin) {
+                        spanEnd = max(spanEnd ?? end, end)
+                    }
+                }
             }
+            guard let startTime = start else {
+                let text = normalizeDisplayText(textContent(paragraph))
+                if !text.isEmpty { plainRows.append((text, lineSpeaker)) }
+                continue
+            }
+            let endTime = authoredEnd(paragraph, start: startTime) ?? spanEnd ?? startTime + 2500
             let lineKey = IvLyricsUtilities.firstNonEmpty(
                 attribute(paragraph, "key"),
                 attribute(paragraph, "id"),
                 "line-\(lineIndex + 1)"
             )
-            let lineAgent = attribute(paragraph, "agent")
-            addAgentIfNeeded(lineAgent, order: &agentOrder)
-            let lineSpeaker = speakerPresentation(lineAgent, order: agentOrder)
             let lead = parseTimedNodes(
                 paragraph.contents,
                 fallbackStart: startTime,
@@ -301,7 +314,7 @@ enum UnisonLyricsProvider {
                 let backgroundAgent = IvLyricsUtilities.firstNonEmpty(attribute(child, "agent"), lineAgent)
                 addAgentIfNeeded(backgroundAgent, order: &agentOrder)
                 let backgroundStart = parseTimeMs(attribute(child, "begin")) ?? startTime
-                let backgroundEnd = parseTimeMs(attribute(child, "end")) ?? endTime
+                let backgroundEnd = authoredEnd(child, start: backgroundStart) ?? endTime
                 let part = stripBackgroundParentheses(
                     parseTimedNodes(
                         child.contents,
@@ -360,6 +373,7 @@ enum UnisonLyricsProvider {
                 displayText = IvLyricsUtilities.firstNonEmpty(normalizeDisplayText(textContent(paragraph)), lead.text)
             }
             guard !displayText.isEmpty else { continue }
+            plainRows.append((displayText, lineSpeaker))
 
             var allParts: [LyricsLine.VocalPart] = []
             if let leadPart {
@@ -369,7 +383,7 @@ enum UnisonLyricsProvider {
             let resolvedStart = allParts.reduce(startTime) { min($0, $1.startTimeMs) }
             let resolvedEnd = max(
                 resolvedStart + 1,
-                allParts.reduce(endTime) { max($0, $1.endTimeMs) }
+                allParts.reduce(max(endTime, spanEnd ?? endTime)) { max($0, $1.endTimeMs) }
             )
 
             let lineSyllables: [LyricsLine.Syllable]
@@ -406,6 +420,15 @@ enum UnisonLyricsProvider {
             )
         }
 
+        let plainLines = plainRows.count > parsedLines.count ? plainRows.map { row in
+            LyricsLine(
+                startTimeMs: 0, endTimeMs: 0, text: row.text,
+                speaker: row.speaker.speaker, speakerColor: row.speaker.color, speakerFallback: row.speaker.fallback
+            )
+        } : nil
+        guard !parsedLines.isEmpty else {
+            return ParsedLyrics(lines: plainLines ?? [], karaoke: false, synced: false)
+        }
         parsedLines.sort { $0.startTimeMs < $1.startTimeMs }
         let karaoke = parsedLines.contains(where: \.hasWordTiming)
         let lines = parsedLines.map { line -> LyricsLine in
@@ -433,7 +456,11 @@ enum UnisonLyricsProvider {
         }
         // TTML paragraphs already carry their explicit lead/background relationship.
         // Overlapping paragraphs are independent lines, not additional background vocals.
-        return ParsedLyrics(lines: lines, karaoke: karaoke, synced: !lines.isEmpty)
+        return ParsedLyrics(lines: lines, karaoke: karaoke, synced: true, plainLines: plainLines)
+    }
+
+    private static func authoredEnd(_ element: XMLNode, start: Int64) -> Int64? {
+        parseTimeMs(attribute(element, "end")) ?? parseTimeMs(attribute(element, "dur")).map { start + $0 }
     }
 
     private static func parseTimedNodes(
@@ -484,10 +511,9 @@ enum UnisonLyricsProvider {
                     continue
                 }
                 let elementStart = parseTimeMs(attribute(element, "begin"))
-                let explicitEnd = parseTimeMs(attribute(element, "end"))
-                let duration = parseTimeMs(attribute(element, "dur"))
                 let start = elementStart ?? state.fallbackStart
-                let end = explicitEnd ?? duration.map { start + $0 } ?? state.fallbackEnd
+                let elementEnd = authoredEnd(element, start: start)
+                let end = elementEnd ?? state.fallbackEnd
                 if !childElements(element.contents).isEmpty {
                     let nested = parseTimedNodes(
                         element.contents,
@@ -504,7 +530,7 @@ enum UnisonLyricsProvider {
                         rawText: textContent(element),
                         startTime: start,
                         endTime: end,
-                        timed: elementStart != nil || explicitEnd != nil || duration != nil
+                        timed: elementStart != nil || elementEnd != nil
                     )
                 }
             }
@@ -693,7 +719,7 @@ enum UnisonLyricsProvider {
             case "s": multiplier = 1000
             default: multiplier = 1
             }
-            return Int64((amount * multiplier).rounded())
+            return validTimeMs(amount * multiplier)
         }
         let components = input.split(separator: ":", omittingEmptySubsequences: false)
         let seconds: Double
@@ -713,7 +739,13 @@ enum UnisonLyricsProvider {
         default:
             return nil
         }
-        return Int64((seconds * 1000).rounded())
+        return validTimeMs(seconds * 1000)
+    }
+
+    private static func validTimeMs(_ value: Double) -> Int64? {
+        // Leave room to add an authored duration and a fallback display interval.
+        guard let time = Int64(exactly: value.rounded()), time >= 0, time < Int64.max / 2 else { return nil }
+        return time
     }
 
     private static func parseLrcTimestamp(_ match: [String]) -> Int64 {
@@ -1002,6 +1034,7 @@ enum UnisonLyricsProvider {
         var lines: [LyricsLine]
         var karaoke: Bool
         var synced: Bool
+        var plainLines: [LyricsLine]? = nil
     }
 
     private struct LrcLine {

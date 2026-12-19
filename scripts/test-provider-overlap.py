@@ -64,6 +64,13 @@ check(unison.lines[0].text == "Early" && unison.lines[0].vocalParts.isEmpty, "Ea
 check(unison.lines[1].vocalParts.map(\.role) == ["lead", "background"], "Explicit TTML background retains its parent")
 check(unison.lines[1].vocalParts.map(\.text) == ["Later", "Echo"], "No independent primary text concatenates into the explicit parts")
 let track = TrackSnapshot(title: "Fixture song", artist: "Fixture artist", durationMs: 30000)
+let mixedTtml = """
+<tt><body><p><span begin="5s" end="6s">Next</span></p><p>Untimed</p><p begin="0s" dur="1s">Start</p></body></tt>
+"""
+let mixed = try OpenLyricsProvider.parsePayload(["ttmlContent": mixedTtml], durationMs: 10000, track: track)!
+check(mixed.karaoke?.map(\.text) == ["Start", "Next"], "Karaoke skips untimed rows and keeps explicit zero")
+check(mixed.synced?.map(\.startTimeMs) == [0, 5000], "Synced lines use chronological span timing")
+check(mixed.plain?.map(\.text) == ["Next", "Untimed", "Start"], "Plain lyrics keep every paragraph in source order")
 let paxTtml = try OpenLyricsProvider.parsePayload(["ttmlContent": ttml], durationMs: 10000, track: track)!.karaoke!
 check(paxTtml.count == 4 && paxTtml.map(\.startTimeMs) == unison.lines.map(\.startTimeMs) && paxTtml.map(\.vocalParts) == unison.lines.map(\.vocalParts), "Pax TTML fallback preserves the same paragraph boundaries")
 let plusRows: [[String: Any]] = [

@@ -14,6 +14,7 @@ enum LrcRedLyricsProvider {
     private static let apiBase = "https://lrc.red"
     private static let clientId = "ivLyrics-iOS (+https://github.com/ivLis-Studio/ivLyrics-IOS; mailto:me@ivl.is)"
     private static let requestTimeout: TimeInterval = 15
+    static let transport = Transport()
 
     struct Outcome: Sendable {
         var lines: [LyricsLine]
@@ -21,6 +22,9 @@ enum LrcRedLyricsProvider {
         var synced: Bool
         var recordIsrc: String
         var logs: [String]
+        var plainLines: [LyricsLine]? = nil
+
+        var hasLineTiming: Bool { synced && lines.contains(where: \.isTimed) }
     }
 
     /// A request failure with its HTTP status, so callers can respect the server's cooldown.
@@ -30,9 +34,51 @@ enum LrcRedLyricsProvider {
         var retryAfterMs: Int64 = 0
 
         var errorDescription: String? { message }
+        var isOverload: Bool { statusCode == 429 || statusCode == 503 }
     }
 
-    static func fetch(track: TrackSnapshot, isrc: String) async throws -> Outcome? {
+    /// Every lrc.red request checks the same cooldown, including concurrent lookups and POSTs.
+    actor Transport {
+        private let session: URLSession
+        private let now: @Sendable () -> Date
+        private var cooldown: (until: Date, failure: Failure)?
+
+        init(session: URLSession = .shared, now: @escaping @Sendable () -> Date = { Date() }) {
+            self.session = session
+            self.now = now
+        }
+
+        var isCoolingDown: Bool {
+            cooldown.map { now() < $0.until } ?? false
+        }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+            try Task.checkCancellation()
+            if let cooldown, now() < cooldown.until {
+                throw cooldown.failure
+            }
+            let (data, response) = try await session.data(for: request)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            if status == 429 || status == 503 {
+                let receivedAt = now()
+                let failure = Failure(
+                    message: "lrc.red unavailable (\(status))",
+                    statusCode: status,
+                    retryAfterMs: parseRetryAfterMs(http?.value(forHTTPHeaderField: "Retry-After"), now: receivedAt)
+                )
+                let retryDelay = failure.retryAfterMs > 0 ? Double(failure.retryAfterMs) / 1000 : 600
+                let until = receivedAt.addingTimeInterval(retryDelay)
+                if cooldown.map({ until > $0.until }) ?? true {
+                    cooldown = (until, failure)
+                }
+                throw failure
+            }
+            return (data, http)
+        }
+    }
+
+    static func fetch(track: TrackSnapshot, isrc: String, transport: Transport = transport) async throws -> Outcome? {
         guard track.hasUsableMetadata else { return nil }
         var logs: [String] = []
         let title = track.title.trimmed
@@ -43,14 +89,14 @@ enum LrcRedLyricsProvider {
         let resolvedIsrc = normalizeIsrc(firstNonEmpty(isrc, track.isrc))
         if !resolvedIsrc.isEmpty {
             do {
-                let response = try await get("/s/\(resolvedIsrc).json")
+                let response = try await get("/s/\(resolvedIsrc).json", transport: transport)
                 if response.ok, let record = jsonObject(response.body),
                    !string(record["title"]).isEmpty || !string(record["isrc"]).isEmpty {
                     recordIsrc = firstNonEmpty(normalizeIsrc(string(record["isrc"])), resolvedIsrc)
                     logs.append("lrc.red: ISRC match \(recordIsrc)")
                 }
             } catch {
-                if isCancellation(error) { throw error }
+                if shouldStopLookup(error) { throw error }
                 logs.append("lrc.red: ISRC lookup failed, searching instead: \(error.localizedDescription)")
             }
         }
@@ -60,10 +106,10 @@ enum LrcRedLyricsProvider {
             for query in buildSearchQueries(title: title, artist: artist) {
                 var hits: [[String: Any]]?
                 do {
-                    let response = try await get("/search.json?q=\(queryValue(query))")
+                    let response = try await get("/search.json?q=\(queryValue(query))", transport: transport)
                     hits = response.ok ? jsonObject(response.body)?["hits"] as? [[String: Any]] : nil
                 } catch {
-                    if isCancellation(error) { throw error }
+                    if shouldStopLookup(error) { throw error }
                     hits = nil
                 }
                 for hit in hits ?? [] {
@@ -86,17 +132,17 @@ enum LrcRedLyricsProvider {
 
         var parsed: UnisonLyricsProvider.ExternalParsedLyrics?
         do {
-            let ttml = try await get("/s/\(recordIsrc).ttml")
+            let ttml = try await get("/s/\(recordIsrc).ttml", transport: transport)
             guard ttml.ok else { throw Failure(message: "TTML fetch failed (\(ttml.status))", statusCode: ttml.status) }
             let lyrics = try UnisonLyricsProvider.parseExternalLyrics(ttml.body, format: "ttml", durationMs: track.durationMs)
             parsed = lyrics.lines.isEmpty ? nil : lyrics
         } catch {
-            if isCancellation(error) { throw error }
+            if shouldStopLookup(error) { throw error }
             logs.append("lrc.red: TTML unavailable, trying LRC: \(error.localizedDescription)")
         }
         if parsed == nil {
             do {
-                let lrc = try await get("/s/\(recordIsrc).lrc")
+                let lrc = try await get("/s/\(recordIsrc).lrc", transport: transport)
                 if lrc.ok {
                     let lyrics = try UnisonLyricsProvider.parseExternalLyrics(
                         stripEnhancedLrcTags(lrc.body),
@@ -106,7 +152,7 @@ enum LrcRedLyricsProvider {
                     parsed = lyrics.lines.isEmpty ? nil : lyrics
                 }
             } catch {
-                if isCancellation(error) { throw error }
+                if shouldStopLookup(error) { throw error }
                 logs.append("lrc.red: LRC unavailable: \(error.localizedDescription)")
             }
         }
@@ -116,12 +162,15 @@ enum LrcRedLyricsProvider {
         }
         let type = parsed.karaoke ? "karaoke" : (parsed.synced ? "synced" : "plain")
         logs.append("lrc.red selected: isrc=\(recordIsrc) / type=\(type) / lines=\(parsed.lines.count)")
-        return Outcome(lines: parsed.lines, karaoke: parsed.karaoke, synced: parsed.synced, recordIsrc: recordIsrc, logs: logs)
+        return Outcome(
+            lines: parsed.lines, karaoke: parsed.karaoke, synced: parsed.synced,
+            recordIsrc: recordIsrc, logs: logs, plainLines: parsed.plainLines
+        )
     }
 
     /// Requests generated word timing. Returns lines whose texts equal the response's line
     /// texts; the caller must still confirm they equal the lyrics already displayed.
-    static func requestWordSync(recordIsrc: String) async throws -> [LyricsLine] {
+    static func requestWordSync(recordIsrc: String, transport: Transport = transport) async throws -> [LyricsLine] {
         let isrc = normalizeIsrc(recordIsrc)
         guard !isrc.isEmpty, let url = URL(string: "\(apiBase)/s/\(isrc)/sync") else {
             throw Failure(message: "Missing lrc.red recording")
@@ -132,8 +181,7 @@ enum LrcRedLyricsProvider {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(clientId, forHTTPHeaderField: "X-Client-ID")
         request.setValue("ivLyrics-iOS", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let http = response as? HTTPURLResponse
+        let (data, http) = try await transport.send(request)
         let status = http?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw Failure(
@@ -304,18 +352,18 @@ enum LrcRedLyricsProvider {
         return replacing(spaces, in: text, with: " ").trimmed
     }
 
-    static func parseRetryAfterMs(_ value: String?) -> Int64 {
+    static func parseRetryAfterMs(_ value: String?, now: Date = Date()) -> Int64 {
         let raw = value?.trimmed ?? ""
         guard !raw.isEmpty else { return 0 }
         if let seconds = Double(raw) {
-            return max(0, Int64((seconds * 1000).rounded()))
+            return max(0, Int64(exactly: (seconds * 1000).rounded()) ?? 0)
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
         guard let date = formatter.date(from: raw) else { return 0 }
-        return max(0, Int64((date.timeIntervalSinceNow * 1000).rounded()))
+        return max(0, Int64((date.timeIntervalSince(now) * 1000).rounded()))
     }
 
     // MARK: - Helpers
@@ -351,22 +399,24 @@ enum LrcRedLyricsProvider {
         var ok: Bool { (200..<300).contains(status) }
     }
 
-    private static func get(_ path: String) async throws -> Response {
+    private static func get(_ path: String, transport: Transport) async throws -> Response {
         guard let url = URL(string: apiBase + path) else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, timeoutInterval: requestTimeout)
+        // A cached line document can gain word timing after the previous lookup.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: requestTimeout)
         request.setValue("application/json, application/ttml+xml, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue(clientId, forHTTPHeaderField: "X-Client-ID")
         request.setValue("ivLyrics-iOS", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await transport.send(request)
         return Response(
-            status: (response as? HTTPURLResponse)?.statusCode ?? 0,
+            status: response?.statusCode ?? 0,
             body: String(decoding: data, as: UTF8.self)
         )
     }
 
-    private static func isCancellation(_ error: Error) -> Bool {
+    private static func shouldStopLookup(_ error: Error) -> Bool {
         if Task.isCancelled || error is CancellationError { return true }
-        return (error as? URLError)?.code == .cancelled
+        if let error = error as? URLError { return error.code == .cancelled || error.code == .timedOut }
+        return (error as? Failure)?.isOverload == true
     }
 
     private static func stripTitleDecorations(_ title: String) -> String {
@@ -459,7 +509,8 @@ enum LrcRedLyricsProvider {
 enum LyricsTimingUpgrade {
     /// Whether a displayed base may receive generated lrc.red word timing.
     static func canUpgrade(_ base: LyricsResult) -> Bool {
-        !base.karaoke && !base.lines.isEmpty && base.providerId == LrcRedLyricsProvider.providerId
+        !base.karaoke && base.providerId == LrcRedLyricsProvider.providerId
+            && base.selectionPolicyKey != "manual" && base.lines.contains(where: \.isTimed)
     }
 
     /// The word-timed replacement for a line-timed lrc.red result, or nil if it does not apply.

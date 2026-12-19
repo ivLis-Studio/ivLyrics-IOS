@@ -77,7 +77,6 @@ actor LyricsRepository {
     private var wordSyncJobs: [String: WordSyncJob] = [:]
     private var wordSyncTail: Task<Void, Never>?
     private var pendingWordSyncs = 0
-    private var wordSyncUnavailableUntilMs: Int64 = 0
     private var lrcRedRecordIsrcs = BoundedLRUCache<String, String>(capacity: 64)
     // Independent sources looked up beside each other within one lyrics load.
     private static let concurrentLyricsProviderIds: Set<String> = [
@@ -192,7 +191,7 @@ actor LyricsRepository {
             cache.removeValue(forKey: key)
             return nil
         }
-        guard OpenLyricsProvider.canReuseCachedResult(entry.result) else {
+        guard OpenLyricsProvider.canReuseCachedResult(entry.result), Self.hasCurrentProviderTiming(entry.result) else {
             cache.removeValue(forKey: key)
             return nil
         }
@@ -226,7 +225,19 @@ actor LyricsRepository {
         if marked.providerId == "lrclib", !marked.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision) {
             marked.selectionPolicyKey += LrcParser.lrclibTextCacheRevision
         }
+        if !Self.hasCurrentProviderTiming(marked) {
+            marked.selectionPolicyKey = Self.providerTimingCacheRevision + marked.selectionPolicyKey
+        }
         return marked
+    }
+
+    private static let providerTimingCacheRevision = "provider-timing-v2|"
+
+    private static func hasCurrentProviderTiming(_ result: LyricsResult) -> Bool {
+        // These providers share the TTML parser. lrc.red also changed automatic selection.
+        let affected = ["unison", "open-lyrics", "lrcred"]
+        return result.selectionPolicyKey == "manual" || !affected.contains(result.providerId)
+            || result.selectionPolicyKey.hasPrefix(providerTimingCacheRevision)
     }
 
     private func reusableDiskCachedLyrics(_ key: String) -> LyricsResult? {
@@ -234,7 +245,7 @@ actor LyricsRepository {
         // A manual LRCLIB choice is kept, since reloading it would lose the user's selection.
         let lrclibTextIsCurrent = result.providerId != "lrclib" || result.selectionPolicyKey == "manual"
             || result.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision)
-        guard OpenLyricsProvider.canReuseCachedResult(result), lrclibTextIsCurrent else {
+        guard OpenLyricsProvider.canReuseCachedResult(result), lrclibTextIsCurrent, Self.hasCurrentProviderTiming(result) else {
             diskCache.remove(key)
             return nil
         }
@@ -358,6 +369,8 @@ actor LyricsRepository {
         }
 
         let key = track.stableKey
+        // Only a line result fetched during this load may skip revalidation.
+        lrcRedRecordIsrcs.removeValue(forKey: key)
         if let imported = try localLyricsStore.load(key: key, durationMs: track.durationMs) {
             return LoadedLyrics(trackKey: key, result: imported, artworkURL: nil,
                                 logs: ["Using imported local lyrics"], resolvedIsrc: track.isrc, resolvedSpotifyTrackId: track.trackId)
@@ -681,24 +694,20 @@ actor LyricsRepository {
         var selectedType = ""
         // Generating lrc.red word timing first needs every source checked for karaoke lyrics.
         let wordSyncFallback = settings.automaticWordSyncFallback
-        var wordSyncFallbackChecked = !wordSyncFallback
         if settings.preferLyricsTypeOverProviderOrder || wordSyncFallback {
             typeSearch: for type in [AppSettings.lyricsTypeKaraoke, AppSettings.lyricsTypeSynced, AppSettings.lyricsTypePlain] {
-                if !wordSyncFallbackChecked, type != AppSettings.lyricsTypeKaraoke {
-                    // No enabled source has karaoke lyrics. Show lrc.red's own text while its
-                    // word timing is generated, rather than another source's lines.
-                    wordSyncFallbackChecked = true
+                if wordSyncFallback, type == AppSettings.lyricsTypeSynced {
+                    // No enabled source has karaoke lyrics. Give lrc.red's synced result
+                    // priority while its word timing is generated.
                     let providerId = LrcRedLyricsProvider.providerId
-                    if let variants = try await loadOnce(providerId) {
-                        for fallbackType in [AppSettings.lyricsTypeSynced, AppSettings.lyricsTypePlain]
-                        where settings.isLyricsTypeEnabled(providerId: providerId, type: fallbackType) {
-                            guard let result = variants.result(for: fallbackType), !result.lines.isEmpty else { continue }
-                            selected = result
-                            selectedProvider = providerId
-                            selectedType = fallbackType
-                            log("lrc.red word timing will be generated for its \(fallbackType) lyrics")
-                            break typeSearch
-                        }
+                    if settings.isLyricsTypeEnabled(providerId: providerId, type: AppSettings.lyricsTypeSynced),
+                       let result = try await loadOnce(providerId)?.synced,
+                       result.lines.contains(where: \.isTimed) {
+                        selected = result
+                        selectedProvider = providerId
+                        selectedType = AppSettings.lyricsTypeSynced
+                        log("lrc.red word timing will be generated for its synced lyrics")
+                        break typeSearch
                     }
                 }
                 for providerId in providerOrder {
@@ -902,7 +911,7 @@ actor LyricsRepository {
                 providerId: providerId,
                 karaoke: base.karaoke ? base : nil,
                 synced: isSynced ? demotedResult(base, type: AppSettings.lyricsTypeSynced) : nil,
-                plain: demotedResult(base, type: AppSettings.lyricsTypePlain)
+                plain: demotedResult(base, type: AppSettings.lyricsTypePlain, lines: outcome.plainLines)
             )
             return await applyingRegisteredSyncData(
                 to: variants,
@@ -920,8 +929,12 @@ actor LyricsRepository {
         case LrcRedLyricsProvider.providerId:
             guard let outcome = try await LrcRedLyricsProvider.fetch(track: track, isrc: isrc) else { return nil }
             outcome.logs.forEach(log)
+            if outcome.hasLineTiming && !outcome.karaoke {
+                lrcRedRecordIsrcs.insert(outcome.recordIsrc, forKey: track.stableKey)
+            } else {
+                lrcRedRecordIsrcs.removeValue(forKey: track.stableKey)
+            }
             guard !outcome.lines.isEmpty else { return nil }
-            lrcRedRecordIsrcs.insert(outcome.recordIsrc, forKey: track.stableKey)
             let type = outcome.karaoke
                 ? AppSettings.lyricsTypeKaraoke
                 : (outcome.synced ? AppSettings.lyricsTypeSynced : AppSettings.lyricsTypePlain)
@@ -937,8 +950,8 @@ actor LyricsRepository {
             let variants = ProviderVariants(
                 providerId: providerId,
                 karaoke: outcome.karaoke ? base : nil,
-                synced: base.lines.contains(where: \.isTimed) ? demotedResult(base, type: AppSettings.lyricsTypeSynced) : nil,
-                plain: demotedResult(base, type: AppSettings.lyricsTypePlain)
+                synced: outcome.hasLineTiming ? demotedResult(base, type: AppSettings.lyricsTypeSynced) : nil,
+                plain: demotedResult(base, type: AppSettings.lyricsTypePlain, lines: outcome.plainLines)
             )
             return await applyingRegisteredSyncData(
                 to: variants,
@@ -1128,9 +1141,9 @@ actor LyricsRepository {
         )
     }
 
-    private func demotedResult(_ result: LyricsResult, type: String) -> LyricsResult {
+    private func demotedResult(_ result: LyricsResult, type: String, lines: [LyricsLine]? = nil) -> LyricsResult {
         LyricsResult(
-            lines: result.lines.map { demoteLine($0, type: type) },
+            lines: (lines ?? result.lines).map { demoteLine($0, type: type) },
             providerLabel: result.providerLabel.components(separatedBy: " ").first.map { "\($0) \(type)" } ?? result.providerLabel,
             detail: result.detail,
             karaoke: false,
@@ -1157,6 +1170,7 @@ actor LyricsRepository {
 
     func clearCache() {
         for load in activeSyncDataLoads.values { load.isValid = false }
+        lrcRedRecordIsrcs.removeAll()
         cache.removeAll()
         diskCache.clear()
         syncDataResponseCache.clear()
@@ -1168,6 +1182,7 @@ actor LyricsRepository {
         let key = trackKey.trimmed
         guard !key.isEmpty else { return }
         for load in activeSyncDataLoads.values where load.trackKey == key { load.isValid = false }
+        lrcRedRecordIsrcs.removeValue(forKey: key)
         cache.keys.filter { $0 == key || $0.hasPrefix("\(key)|provider-policy-") }.forEach { cache.removeValue(forKey: $0) }
         diskCache.remove(key)
         diskCache.removeByKeyPrefix("\(key)|provider-policy-")
@@ -3315,7 +3330,6 @@ extension LyricsRepository {
     private final class WordSyncJob {
         let track: TrackSnapshot
         let base: LyricsResult
-        let recordIsrc: String
         let cacheKey: String
         var onStarted: (@MainActor @Sendable () -> Void)?
         var task: Task<WordTimingOutcome, Never>?
@@ -3323,11 +3337,10 @@ extension LyricsRepository {
         var finished = false
         var retryAtMs = Int64.max
 
-        init(track: TrackSnapshot, base: LyricsResult, recordIsrc: String, cacheKey: String,
+        init(track: TrackSnapshot, base: LyricsResult, cacheKey: String,
              onStarted: @escaping @MainActor @Sendable () -> Void) {
             self.track = track
             self.base = base
-            self.recordIsrc = recordIsrc
             self.cacheKey = cacheKey
             self.onStarted = onStarted
         }
@@ -3344,7 +3357,9 @@ extension LyricsRepository {
         onStarted: @escaping @MainActor @Sendable () -> Void
     ) async -> WordTimingOutcome {
         guard track.hasUsableMetadata, LyricsTimingUpgrade.canUpgrade(base),
-              settings.automaticWordSyncFallback else { return .skipped }
+              settings.automaticWordSyncFallback,
+              settings.isLyricsTypeEnabled(providerId: LrcRedLyricsProvider.providerId, type: AppSettings.lyricsTypeSynced),
+              !(await LrcRedLyricsProvider.transport.isCoolingDown) else { return .skipped }
         let key = track.stableKey
         let now = nowMs()
         if let existing = wordSyncJobs[key] {
@@ -3356,13 +3371,10 @@ extension LyricsRepository {
             }
             if now < existing.retryAtMs { return .skipped }
         }
-        guard now >= wordSyncUnavailableUntilMs, pendingWordSyncs < Self.maxPendingWordSyncs else { return .skipped }
-        // Without a lookup in this session the record is looked up again, since cached line
-        // timing may predate a generation by another client.
+        guard pendingWordSyncs < Self.maxPendingWordSyncs else { return .skipped }
         let job = WordSyncJob(
             track: track,
             base: base,
-            recordIsrc: lrcRedRecordIsrcs.value(forKey: key) ?? "",
             cacheKey: lyricsCacheKey(trackKey: key, settings: settings),
             onStarted: onStarted
         )
@@ -3385,14 +3397,19 @@ extension LyricsRepository {
         var logs: [String] = []
         var upgraded: LyricsResult?
         do {
-            guard nowMs() >= wordSyncUnavailableUntilMs else {
+            guard !(await LrcRedLyricsProvider.transport.isCoolingDown) else {
                 throw LrcRedLyricsProvider.Failure(message: "server cooling down")
             }
-            var recordIsrc = job.recordIsrc
+            // Consume the fresh recording once. A later retry must check whether
+            // another client has already supplied timing for these lines.
+            var recordIsrc = lrcRedRecordIsrcs.removeValue(forKey: job.track.stableKey) ?? ""
             var timedLines: [LyricsLine]?
             if recordIsrc.isEmpty, let fresh = try await LrcRedLyricsProvider.fetch(track: job.track, isrc: job.base.isrc) {
-                recordIsrc = fresh.recordIsrc
-                if fresh.karaoke, !fresh.lines.isEmpty { timedLines = fresh.lines }
+                if fresh.karaoke, !fresh.lines.isEmpty {
+                    timedLines = fresh.lines
+                } else if fresh.hasLineTiming, LrcRedLyricsProvider.sameLineTexts(job.base.lines, fresh.lines) {
+                    recordIsrc = fresh.recordIsrc
+                }
             }
             if timedLines == nil {
                 guard !recordIsrc.isEmpty else { throw LrcRedLyricsProvider.Failure(message: "no lrc.red recording") }
@@ -3408,10 +3425,6 @@ extension LyricsRepository {
             persistWordSync(cacheKey: job.cacheKey, upgraded: result)
             logs.append("lrc.red word timing: applied lines=\(result.lines.count)")
         } catch {
-            if let failure = error as? LrcRedLyricsProvider.Failure,
-               failure.statusCode == 429 || failure.statusCode == 503 {
-                wordSyncUnavailableUntilMs = nowMs() + max(Self.wordSyncRetryMs, failure.retryAfterMs)
-            }
             logs.append("lrc.red word timing unavailable: \(error.localizedDescription)")
         }
         job.finished = true
