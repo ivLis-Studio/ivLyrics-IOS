@@ -20,6 +20,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "2.0.25",
+          "buildVersion": "100",
+          "date": "2026-12-19",
+          "localizedDescription": "v2.0.25는 가사 선택 및 자동 단어 동기화의 타이밍 처리와 제공자 재시도 동작을 개선했습니다. 업데이트 확인은 버전을 우선 비교하도록 수정되어, 이전 버전의 높은 빌드 번호가 잘못된 업데이트로 표시되지 않습니다. 또한 배포 빌드 번호와 릴리스 메타데이터의 일관성을 강화했습니다.\n\nv2.0.25 improves timing handling for lyric selection and automatic word synchronization, along with provider retry behavior. Update checks now prioritize version comparison so a higher build number from an older version is not presented as an update. This release also strengthens consistency between distribution build numbers and release metadata.",
+          "downloadURL": "https://github.com/ivLis-Studio/ivLyrics-IOS/releases/download/v2.0.25/ivLyrics-IOS-v2.0.25-unsigned.ipa",
+          "size": 15165700,
+          "sha256": "c221bfdb12f603788dce44ca3a13bf193f91b2f2b952e7d122fc2292c6643dd9",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.0.24",
           "buildVersion": "99",
           "date": "2026-12-15",
