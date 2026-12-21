@@ -56,16 +56,12 @@ actor KeylessTranslationProviders {
         0x209e, 0x3552, 0xea18, 0xa6d8, 0x6696, 0xdc6e, 0xc061,
         0x54ef, 0x099f, 0xe344, 0xb2e5, 0x44a8, 0x4a23, 0x8f00
     ])
-    private static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
-    private static let protectedLineRegex = try? NSRegularExpression(
-        pattern: #"^\s*(?:♪+|\[[^\]\r\n]+\]|\([^()\r\n]+\))\s*$"#
-    )
+    private static let userAgent = "ivLyrics-iOS/1"
 
     private let session: URLSession
     private var bingConfiguration: BingConfiguration?
 
-    init() {
-        let configuration = URLSessionConfiguration.default
+    init(configuration: URLSessionConfiguration = .default) {
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 20
         configuration.httpShouldSetCookies = true
@@ -79,22 +75,10 @@ actor KeylessTranslationProviders {
         googleEnabled: Bool
     ) async throws -> TranslationResult {
         var lastError: Error?
-        if bingEnabled {
+        let enabled = [(Self.bingId, bingEnabled), (Self.googleId, googleEnabled)]
+        for (providerId, isEnabled) in enabled where isEnabled {
             do {
-                let values = try await translateBatched(texts, targetLanguage: targetLanguage, maxCharacters: 2_800) { text, language in
-                    try await self.translateBing(text, targetLanguage: language)
-                }
-                return TranslationResult(values: values, providerId: "bing-translate", providerLabel: "Bing Translate")
-            } catch {
-                lastError = error
-            }
-        }
-        if googleEnabled {
-            do {
-                let values = try await translateBatched(texts, targetLanguage: targetLanguage, maxCharacters: 3_500) { text, language in
-                    try await self.translateGoogle(text, targetLanguage: language)
-                }
-                return TranslationResult(values: values, providerId: "google-translate", providerLabel: "Google Translate")
+                return try await translate(providerId: providerId, texts: texts, targetLanguage: targetLanguage)
             } catch {
                 lastError = error
             }
@@ -114,6 +98,7 @@ actor KeylessTranslationProviders {
             let values = try await translateBatched(
                 texts,
                 targetLanguage: targetLanguage,
+                provider: Self.bingLabel,
                 maxCharacters: 2_800,
                 preserveLyricsStructure: preserveLyricsStructure
             ) { text, language in
@@ -124,6 +109,7 @@ actor KeylessTranslationProviders {
             let values = try await translateBatched(
                 texts,
                 targetLanguage: targetLanguage,
+                provider: Self.googleLabel,
                 maxCharacters: 3_500,
                 preserveLyricsStructure: preserveLyricsStructure
             ) { text, language in
@@ -138,106 +124,110 @@ actor KeylessTranslationProviders {
     private func translateBatched(
         _ source: [String],
         targetLanguage: String,
+        provider: String,
         maxCharacters: Int,
-        preserveLyricsStructure: Bool = true,
+        preserveLyricsStructure: Bool,
         translator: (String, String) async throws -> String
     ) async throws -> [String] {
-        var output = Array(repeating: "", count: source.count)
+        // Keep blank rows, section labels and the separators between simultaneous voices local.
+        // Only nonempty fields are sent, so an empty translated field is always a missing line.
+        var rows = source.map { line -> (range: Range<String.Index>?, parts: [String]) in
+            guard let range = Self.translatableRange(line, lyrics: preserveLyricsStructure) else { return (nil, []) }
+            let text = String(line[range])
+            return (range, preserveLyricsStructure ? text.components(separatedBy: " / ") : [text])
+        }
+        var pending: [String] = []
+        var positions: [(row: Int, part: Int, range: Range<String.Index>)] = []
+        for (row, line) in rows.enumerated() {
+            for (part, vocal) in line.parts.enumerated() {
+                guard let range = Self.translatableRange(vocal, lyrics: preserveLyricsStructure) else { continue }
+                pending.append(String(vocal[range]))
+                positions.append((row, part, range))
+            }
+        }
+
         var start = 0
-        while start < source.count {
+        while start < pending.count {
             var end = start
             var characters = 0
-            while end < source.count, end - start < 40 {
-                let next = source[end].count + (end > start ? 1 : 0)
+            while end < pending.count, end - start < 40 {
+                let next = pending[end].count + (end > start ? 1 : 0)
                 if end > start, characters + next > maxCharacters { break }
                 characters += next
                 end += 1
             }
-            end = max(start + 1, end)
             let translated = try await translateAligned(
-                Array(source[start..<end]),
+                pending[start..<end],
                 targetLanguage: targetLanguage,
-                preserveLyricsStructure: preserveLyricsStructure,
+                provider: provider,
                 translator: translator
             )
             for (offset, value) in translated.enumerated() {
-                output[start + offset] = value
+                let (row, part, range) = positions[start + offset]
+                rows[row].parts[part].replaceSubrange(range, with: value)
             }
             start = end
         }
-        return output
+        return zip(source, rows).map { line, row in
+            guard let range = row.range else { return line }
+            return line.replacingCharacters(in: range, with: row.parts.joined(separator: " / "))
+        }
+    }
+
+    private static func translatableRange(_ source: String, lyrics: Bool) -> Range<String.Index>? {
+        var text = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        guard lyrics else { return source.range(of: text) }
+        // Parentheses often contain sung backing vocals. Keep the original delimiters and spaces.
+        if (text.first == "(" && text.last == ")") || (text.first == "（" && text.last == "）") {
+            let inner = text.dropFirst().dropLast()
+            if inner.rangeOfCharacter(from: CharacterSet(charactersIn: "()（）")) == nil {
+                text = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guard text.rangeOfCharacter(from: .alphanumerics) != nil,
+              text.range(of: #"^\[[^\]\r\n]+\]$"#, options: .regularExpression) == nil else { return nil }
+        return source.range(of: text)
     }
 
     private func translateAligned(
-        _ lines: [String],
+        _ lines: ArraySlice<String>,
         targetLanguage: String,
-        preserveLyricsStructure: Bool,
+        provider: String,
         translator: (String, String) async throws -> String
     ) async throws -> [String] {
-        guard !lines.isEmpty else { return [] }
-        if lines.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-            return lines
-        }
+        try Task.checkCancellation()
         let translatedText = try await translator(lines.joined(separator: "\n"), targetLanguage)
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-        var split = translatedText.components(separatedBy: "\n")
+        // A completely blank response cannot be repaired by splitting the batch.
+        guard !translatedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TranslationError.invalidResponse(provider)
+        }
+        var split = translatedText.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         if split.count == lines.count + 1, split.last?.isEmpty == true {
             split.removeLast()
         }
-        if split.count == lines.count {
-            var output: [String] = []
-            for index in lines.indices {
-                let source = lines[index]
-                let value = source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || (preserveLyricsStructure && Self.isProtectedLine(source))
-                    ? source
-                    : split[index]
-                output.append(preserveLyricsStructure
-                    ? try await repairVocalParts(source: source, translated: value, targetLanguage: targetLanguage, translator: translator)
-                    : value)
-            }
-            return output
-        }
-        if lines.count == 1 { return [translatedText] }
+        if split.count == lines.count, !split.contains("") { return split }
+        guard lines.count > 1 else { throw TranslationError.invalidResponse(provider) }
+
+        // A missing row can shift every subsequent line. Re-align both halves independently.
         let middle = (lines.count + 1) / 2
         let first = try await translateAligned(
-            Array(lines[..<middle]),
-            targetLanguage: targetLanguage,
-            preserveLyricsStructure: preserveLyricsStructure,
-            translator: translator
+            lines.prefix(middle), targetLanguage: targetLanguage, provider: provider, translator: translator
         )
         let second = try await translateAligned(
-            Array(lines[middle...]),
-            targetLanguage: targetLanguage,
-            preserveLyricsStructure: preserveLyricsStructure,
-            translator: translator
+            lines.dropFirst(middle), targetLanguage: targetLanguage, provider: provider, translator: translator
         )
         return first + second
-    }
-
-    private func repairVocalParts(
-        source: String,
-        translated: String,
-        targetLanguage: String,
-        translator: (String, String) async throws -> String
-    ) async throws -> String {
-        let sourceParts = source.components(separatedBy: " / ")
-        guard sourceParts.count > 1,
-              translated.components(separatedBy: " / ").count != sourceParts.count else {
-            return translated
-        }
-        var translatedParts: [String] = []
-        for part in sourceParts {
-            translatedParts.append(try await translator(part, targetLanguage))
-        }
-        return translatedParts.joined(separator: " / ")
     }
 
     private func translateGoogle(_ text: String, targetLanguage: String) async throws -> String {
         guard let url = URL(string: Self.googleEndpoint) else { throw TranslationError.invalidResponse("Google Translate") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.form([
             ("client", "gtx"), ("sl", "auto"), ("tl", Self.normalizeGoogleLanguage(targetLanguage)),
@@ -246,35 +236,35 @@ actor KeylessTranslationProviders {
         let (data, response) = try await session.data(for: request)
         try Self.validate(response, provider: "Google Translate")
         guard let root = try JSONSerialization.jsonObject(with: data) as? [Any],
-              let segments = root.first as? [Any] else {
-            throw TranslationError.invalidResponse("Google Translate")
+              let segments = root.first as? [[Any]], !segments.isEmpty else {
+            throw TranslationError.invalidResponse(Self.googleLabel)
         }
-        let value = segments.compactMap { ($0 as? [Any])?.first as? String }.joined()
-        if value.isEmpty, !text.isEmpty { throw TranslationError.invalidResponse("Google Translate") }
-        return value
+        return try segments.map { segment in
+            guard let text = segment.first as? String, !text.isEmpty else {
+                throw TranslationError.invalidResponse(Self.googleLabel)
+            }
+            return text
+        }.joined()
     }
 
     private func translateBing(_ text: String, targetLanguage: String) async throws -> String {
-        var lastError: Error?
-        for attempt in 0..<2 {
+        let language = Self.normalizeBingLanguage(targetLanguage)
+        for attempt in 0...1 {
+            var configuration = try await ensureBingConfiguration()
+            configuration.sequence += 1
+            bingConfiguration = configuration
             do {
-                var configuration = try await ensureBingConfiguration(forceRefresh: attempt > 0)
-                configuration.sequence += 1
-                bingConfiguration = configuration
-                return try await postBing(configuration, text: text, targetLanguage: Self.normalizeBingLanguage(targetLanguage))
-            } catch {
-                lastError = error
-                if case let TranslationError.httpStatus(_, status) = error, status == 401 || status == 403 {
-                    continue
-                }
-                throw error
+                return try await postBing(configuration, text: text, targetLanguage: language)
+            } catch TranslationError.httpStatus(_, let status) where status == 401 || status == 403 {
+                // Other calls may have already replaced the rejected session while this one awaited a response.
+                if bingConfiguration?.token == configuration.token { bingConfiguration = nil }
+                if attempt == 1 { throw TranslationError.httpStatus(Self.bingLabel, status) }
             }
         }
-        throw lastError ?? TranslationError.invalidResponse("Bing Translate")
+        throw TranslationError.invalidResponse(Self.bingLabel)
     }
 
-    private func ensureBingConfiguration(forceRefresh: Bool) async throws -> BingConfiguration {
-        if forceRefresh { bingConfiguration = nil }
+    private func ensureBingConfiguration() async throws -> BingConfiguration {
         if let cached = bingConfiguration, cached.expiresAt > Date().addingTimeInterval(30) {
             return cached
         }
@@ -282,6 +272,7 @@ actor KeylessTranslationProviders {
             throw TranslationError.invalidResponse("Bing Translate")
         }
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
@@ -323,10 +314,11 @@ actor KeylessTranslationProviders {
     }
 
     private func postBing(_ configuration: BingConfiguration, text: String, targetLanguage: String) async throws -> String {
+        // bingTranslatePath already ends with the query separator.
         let endpoint = configuration.origin + Self.bingTranslatePath
-            + "&IG=" + Self.percentEncode(configuration.ig)
+            + "IG=" + Self.percentEncode(configuration.ig)
             + "&IID=" + Self.percentEncode(configuration.iid)
-            + "&SFX=\(configuration.sequence)&ref=TThis&edgepdftranslator=1"
+            + "&SFX=\(configuration.sequence)"
         guard let url = URL(string: endpoint) else { throw TranslationError.invalidResponse("Bing Translate") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -341,8 +333,19 @@ actor KeylessTranslationProviders {
             ("tryFetchingGenderDebiasedTranslations", "false")
         ])
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response, provider: "Bing Translate")
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [Any],
+        // Bing can return an error object with HTTP 200. Challenges and rate limits take
+        // precedence over authentication errors and must never trigger a session refresh.
+        let payload = try? JSONSerialization.jsonObject(with: data)
+        let error = payload as? [String: Any]
+        if error?["ShowCaptcha"] as? Bool == true || error?["showCaptcha"] as? Bool == true {
+            throw TranslationError.invalidResponse(Self.bingLabel)
+        }
+        let code = error?["StatusCode"] ?? error?["statusCode"]
+        let status = (code as? Int) ?? Int(code as? String ?? "")
+        if status == 429 { throw TranslationError.httpStatus(Self.bingLabel, 429) }
+        try Self.validate(response, provider: Self.bingLabel)
+        if let status, status >= 400 { throw TranslationError.httpStatus(Self.bingLabel, status) }
+        guard let root = payload as? [Any],
               let first = root.first as? [String: Any],
               let translations = first["translations"] as? [[String: Any]],
               let value = translations.first?["text"] as? String,
@@ -374,11 +377,6 @@ actor KeylessTranslationProviders {
               match.numberOfRanges > 1,
               let range = Range(match.range(at: 1), in: source) else { return nil }
         return String(source[range])
-    }
-
-    private static func isProtectedLine(_ value: String) -> Bool {
-        guard let regex = protectedLineRegex else { return false }
-        return regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
     }
 
     private static func normalizeGoogleLanguage(_ language: String) -> String {
