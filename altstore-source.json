@@ -20,6 +20,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "2.0.26",
+          "buildVersion": "101",
+          "date": "2026-12-21",
+          "localizedDescription": "ivLyrics iOS 2.0.26은 Bing 및 Google 가사 번역이 누락될 수 있던 문제를 복구하고, 백킹 보컬 가사 번역을 개선했습니다. 번역 결과의 줄바꿈과 듀엣 구분 표기, 괄호가 더 안정적으로 유지되며, 빈 응답과 Bing 세션 문제에 대한 복구 처리도 추가되었습니다. 또한 2.0.26(빌드 101) 릴리스 정보를 반영하고 AltStore 소스 메타데이터를 정비했습니다.\n\nivLyrics iOS 2.0.26 restores lyrics translations that could be missing from Bing and Google and improves translation of backing vocals. Translation results now preserve line breaks, duet separators, and parentheses more reliably, with recovery for empty replies and Bing session issues. This release also records version 2.0.26 (build 101) and updates AltStore source metadata.",
+          "downloadURL": "https://github.com/ivLis-Studio/ivLyrics-IOS/releases/download/v2.0.26/ivLyrics-IOS-v2.0.26-unsigned.ipa",
+          "size": 15168445,
+          "sha256": "ffd975f66e8d1f5763761303ef73b8686ce4700e1686130cf4fbd2243ba21476",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.0.25",
           "buildVersion": "100",
           "date": "2026-12-19",
