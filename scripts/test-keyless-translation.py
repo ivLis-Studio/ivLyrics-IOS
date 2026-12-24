@@ -10,12 +10,15 @@ checks = r'''
 import Foundation
 
 private final class Fixture: URLProtocol {
+    typealias Service = (String) throws -> (Int, String)
     static var replies: [(Int, String)] = []
+    static var service: Service?
     static var requests: [String] = []
     static var sessions = 0
 
-    static func reset(_ next: [(Int, String)]) -> KeylessTranslationProviders {
+    static func reset(_ next: [(Int, String)] = [], service answer: Service? = nil) -> KeylessTranslationProviders {
         replies = next
+        service = answer
         sessions = 0
         requests = []
         let config = URLSessionConfiguration.ephemeral
@@ -57,8 +60,12 @@ private final class Fixture: URLProtocol {
             } else {
                 Self.requests.append("G:\(fields["q"]!)")
             }
-            precondition(!Self.replies.isEmpty, "Unexpected extra request: \(Self.requests)")
-            (status, body) = Self.replies.removeFirst()
+            if let service = Self.service {
+                (status, body) = try! service(String(Self.requests.last!.dropFirst(2)))
+            } else {
+                precondition(!Self.replies.isEmpty, "Unexpected extra request: \(Self.requests)")
+                (status, body) = Self.replies.removeFirst()
+            }
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -99,8 +106,9 @@ private func reply(_ id: String, _ text: String) throws -> (Int, String) {
                 let repaired = try await translate(["Hello","Bye"], [reply(id, incomplete), reply(id, "안녕"), reply(id, "잘 가")])
                 precondition(repaired == ["안녕","잘 가"] && Fixture.requests == [prefix + "Hello\nBye", prefix + "Hello", prefix + "Bye"])
             }
-            let many = Array(repeating: "Hello", count: 41)
-            let batched = try await translate(many, [reply(id, many.prefix(40).joined(separator: "\n")), reply(id, "Hello")])
+            let maxLines = id == P.googleId ? 40 : 25
+            let many = Array(repeating: "Hello", count: maxLines + 1)
+            let batched = try await translate(many, [reply(id, many.prefix(maxLines).joined(separator: "\n")), reply(id, "Hello")])
             precondition(batched == many && Fixture.requests.count == 2)
             for bad in [try reply(id, " \n \t"), (200, "[[]]"), (200, "not json")] {
                 do {
@@ -108,6 +116,81 @@ private func reply(_ id: String, _ text: String) throws -> (Int, String) {
                     fatalError("Empty or malformed result accepted")
                 } catch { precondition(Fixture.requests.count == 1) }
             }
+
+            // The service returns every line as it is and rejects a request above its limit, like Bing.
+            let limit = id == P.googleId ? 3_500 : 1_000
+            func echo(_ lines: [String]) async throws -> (values: [String], requests: [String]) {
+                let provider = Fixture.reset { $0.utf16.count > limit ? (400, "") : try reply(id, $0) }
+                let values = try await provider.translate(providerId: id, texts: lines, targetLanguage: "ko").values
+                return (values, Fixture.requests.map { String($0.dropFirst(2)) })
+            }
+            // The line break between two lines counts too.
+            let half = String(repeating: "a", count: limit / 2)
+            let fitting = try await echo([half, String(half.dropLast())])
+            precondition(fitting.requests.map(\.utf16.count) == [limit])
+            let exceeding = try await echo([half, half])
+            precondition(exceeding.requests == [half, half] && exceeding.values == [half, half])
+            let song = (1...40).map { "Line \($0) keeps the light on until you are home" }
+            let whole = try await echo(song)
+            precondition(whole.values == song && whole.requests.count == (id == P.googleId ? 1 : 2))
+            // Short lines are limited by their number.
+            let short = (1...40).map { "君の声が聞こえる\($0)" }
+            let counted = try await echo(short)
+            precondition(counted.values == short)
+            precondition(counted.requests.map { $0.split(separator: "\n").count } == (id == P.googleId ? [40] : [25, 15]))
+
+            // A line above the limit is cut after a space in the second half of the request, or else at the limit.
+            let words = Array(repeating: "lantern", count: limit / 5).joined(separator: " ")
+            let long = try await echo(["Hello", "(\(words)) / Echo", "Bye"])
+            precondition(long.values == ["Hello", "(\(words)) / Echo", "Bye"] && long.requests.count == 4)
+            precondition(long.requests[1...2].joined(separator: " ") == words)
+            for (space, first) in [(limit / 2, limit / 2), (limit / 2 - 1, limit)] {
+                let line = String(repeating: "b", count: space) + " " + String(repeating: "c", count: limit)
+                let cut = try await echo([line])
+                precondition(cut.requests.map(\.utf16.count) == [first, line.utf16.count - first - (first == space ? 1 : 0)])
+                precondition(cut.values == [cut.requests.joined(separator: " ")])
+            }
+
+            // Limits count UTF-16 units, while a cut never separates the parts of one visible character.
+            for character in ["👨‍👩‍👧‍👦", "🇰🇷", "e\u{301}"] {
+                let units = character.utf16.count
+                let row = "a" + String(repeating: character, count: limit / 2 / units + 1)
+                let rows = try await echo([row, row])
+                precondition(row.count * 2 < limit && rows.requests == [row, row] && rows.values == [row, row])
+                let line = "a" + String(repeating: character, count: (limit - 1) / units + 1)
+                let cut = try await echo([line])
+                precondition(line.count < limit && cut.requests == [String(line.dropLast()), character])
+                precondition(cut.values == [cut.requests.joined(separator: " ")])
+            }
+        }
+
+        // Stands in for Google, which leaves a request untranslated once it contains a script other than Latin.
+        let mixed = ["[Verse]", "Like this", "창문에 비친", "Stay / 내게 와", "", "(Come back)", "( 이 밤이 / baby )", "너와 dance", "1, 2, 3"]
+        func translateMixed(_ id: String, _ lines: [String], to language: String = "ko", lyrics: Bool = true) async throws -> [String] {
+            let provider = Fixture.reset { text in
+                let other = text.unicodeScalars.contains { $0.properties.isAlphabetic && $0.value > 0x24F }
+                return try reply(id, other ? text : text.split(separator: "\n").map { "T(\($0))" }.joined(separator: "\n"))
+            }
+            return try await provider.translate(providerId: id, texts: lines, targetLanguage: language,
+                                                preserveLyricsStructure: lyrics).values
+        }
+        let separated = try await translateMixed(P.googleId, mixed)
+        precondition(separated == ["[Verse]", "T(Like this)", "창문에 비친", "T(Stay) / 내게 와", "", "(T(Come back))",
+                                   "( 이 밤이 / T(baby) )", "너와 dance", "T(1, 2, 3)"])
+        precondition(Fixture.requests == ["G:Like this\nStay\nCome back\nbaby\n1, 2, 3", "G:창문에 비친\n내게 와\n이 밤이\n너와 dance"])
+        for (language, native) in [("ko", "君が好き"), ("ja", "君が好き"), ("zh-CN", "我爱你"), ("ru", "Я люблю тебя"), ("en", "사랑해")] {
+            let result = try await translateMixed(P.googleId, [native, "Like this"], to: language)
+            precondition(result == [native, "T(Like this)"] && Fixture.requests == ["G:Like this", "G:\(native)"])
+        }
+        // Bing translates mixed requests, and a title stays with its artist.
+        _ = try await translateMixed(P.bingId, mixed)
+        precondition(Fixture.requests.count == 1)
+        _ = try await translateMixed(P.googleId, ["밤의 창문", "Lantern"], lyrics: false)
+        precondition(Fixture.requests == ["G:밤의 창문\nLantern"])
+        // Lyrics in one script keep their single request, also around lines without letters.
+        for lines in [["Like this", "Te quiero, bébé", "1, 2, 3"], ["1, 2, 3", "사랑해", "❤️", "너를"], ["Я люблю", "тебя"]] {
+            _ = try await translateMixed(P.googleId, lines)
+            precondition(Fixture.requests == ["G:" + lines.joined(separator: "\n")])
         }
 
         for malformed in [#"[[["valid"],[42]]]"#, #"[[["valid"],[""]]]"#] {

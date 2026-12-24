@@ -99,8 +99,11 @@ actor KeylessTranslationProviders {
                 texts,
                 targetLanguage: targetLanguage,
                 provider: Self.bingLabel,
-                maxCharacters: 2_800,
-                preserveLyricsStructure: preserveLyricsStructure
+                maxCharacters: 1_000,
+                // Bing answers with an empty body after about 10 seconds. 40 Japanese lines take over 8.
+                maxLines: 25,
+                preserveLyricsStructure: preserveLyricsStructure,
+                separateScripts: false
             ) { text, language in
                 try await self.translateBing(text, targetLanguage: language)
             }
@@ -111,7 +114,9 @@ actor KeylessTranslationProviders {
                 targetLanguage: targetLanguage,
                 provider: Self.googleLabel,
                 maxCharacters: 3_500,
-                preserveLyricsStructure: preserveLyricsStructure
+                maxLines: 40,
+                preserveLyricsStructure: preserveLyricsStructure,
+                separateScripts: preserveLyricsStructure
             ) { text, language in
                 try await self.translateGoogle(text, targetLanguage: language)
             }
@@ -126,7 +131,9 @@ actor KeylessTranslationProviders {
         targetLanguage: String,
         provider: String,
         maxCharacters: Int,
+        maxLines: Int,
         preserveLyricsStructure: Bool,
+        separateScripts: Bool,
         translator: (String, String) async throws -> String
     ) async throws -> [String] {
         // Keep blank rows, section labels and the separators between simultaneous voices local.
@@ -136,37 +143,49 @@ actor KeylessTranslationProviders {
             let text = String(line[range])
             return (range, preserveLyricsStructure ? text.components(separatedBy: " / ") : [text])
         }
-        var pending: [String] = []
-        var positions: [(row: Int, part: Int, range: Range<String.Index>)] = []
+        var pending: [(text: String, row: Int, part: Int, range: Range<String.Index>)] = []
         for (row, line) in rows.enumerated() {
             for (part, vocal) in line.parts.enumerated() {
                 guard let range = Self.translatableRange(vocal, lyrics: preserveLyricsStructure) else { continue }
-                pending.append(String(vocal[range]))
-                positions.append((row, part, range))
+                pending.append((String(vocal[range]), row, part, range))
             }
         }
 
-        var start = 0
-        while start < pending.count {
-            var end = start
-            var characters = 0
-            while end < pending.count, end - start < 40 {
-                let next = pending[end].count + (end > start ? 1 : 0)
-                if end > start, characters + next > maxCharacters { break }
-                characters += next
-                end += 1
+        // Google detects one language per request and leaves lines in another script untranslated.
+        var groups = [pending]
+        if separateScripts {
+            let latin = pending.filter { !Self.hasNonLatinLetter($0.text) }
+            // Lines without letters, such as "1, 2, 3", do not need a request of their own.
+            if latin.contains(where: { $0.text.range(of: #"\p{L}"#, options: .regularExpression) != nil }) {
+                groups = [latin, pending.filter { Self.hasNonLatinLetter($0.text) }]
             }
-            let translated = try await translateAligned(
-                pending[start..<end],
-                targetLanguage: targetLanguage,
-                provider: provider,
-                translator: translator
-            )
-            for (offset, value) in translated.enumerated() {
-                let (row, part, range) = positions[start + offset]
-                rows[row].parts[part].replaceSubrange(range, with: value)
+        }
+
+        for group in groups {
+            var start = 0
+            while start < group.count {
+                var end = start
+                var characters = 0
+                while end < group.count, end - start < maxLines {
+                    // Bing counts UTF-16 units and rejects a request above 1,000 of them.
+                    let next = group[end].text.utf16.count + (end > start ? 1 : 0)
+                    if end > start, characters + next > maxCharacters { break }
+                    characters += next
+                    end += 1
+                }
+                let translated = try await translateAligned(
+                    group[start..<end].map { $0.text }[...],
+                    targetLanguage: targetLanguage,
+                    provider: provider,
+                    maxCharacters: maxCharacters,
+                    translator: translator
+                )
+                for (offset, value) in translated.enumerated() {
+                    let (_, row, part, range) = group[start + offset]
+                    rows[row].parts[part].replaceSubrange(range, with: value)
+                }
+                start = end
             }
-            start = end
         }
         return zip(source, rows).map { line, row in
             guard let range = row.range else { return line }
@@ -190,13 +209,56 @@ actor KeylessTranslationProviders {
         return source.range(of: text)
     }
 
+    private static func hasNonLatinLetter(_ text: String) -> Bool {
+        text.range(of: #"(?!\p{Script=Latin})\p{L}"#, options: .regularExpression) != nil
+    }
+
+    /// Cuts a line above the limit, after whitespace when some lies in the second half of a piece.
+    private static func pieces(of line: String, maxCharacters: Int) -> [String] {
+        var pieces: [String] = []
+        var remaining = line[...]
+        while !remaining.isEmpty {
+            var characters = 0
+            var piece = remaining.prefix { character in
+                characters += character.utf16.count
+                return characters <= maxCharacters
+            }
+            // Never split a character, even one that exceeds the limit by itself.
+            if piece.isEmpty { piece = remaining.prefix(1) }
+            if piece.endIndex < remaining.endIndex,
+               let space = piece.lastIndex(where: { $0.isWhitespace }),
+               piece[..<space].utf16.count * 2 >= piece.utf16.count {
+                piece = piece[...space]
+            }
+            remaining = remaining[piece.endIndex...]
+            let text = piece.trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty { pieces.append(text) }
+        }
+        return pieces
+    }
+
     private func translateAligned(
         _ lines: ArraySlice<String>,
         targetLanguage: String,
         provider: String,
+        maxCharacters: Int,
         translator: (String, String) async throws -> String
     ) async throws -> [String] {
         try Task.checkCancellation()
+        // Only a line sent on its own can exceed the limit.
+        if lines.count == 1, let line = lines.first {
+            let pieces = Self.pieces(of: line, maxCharacters: maxCharacters)
+            if pieces.count > 1 {
+                var translated: [String] = []
+                for piece in pieces {
+                    translated += try await translateAligned(
+                        [piece], targetLanguage: targetLanguage, provider: provider,
+                        maxCharacters: maxCharacters, translator: translator
+                    )
+                }
+                return [translated.joined(separator: " ")]
+            }
+        }
         let translatedText = try await translator(lines.joined(separator: "\n"), targetLanguage)
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -214,10 +276,12 @@ actor KeylessTranslationProviders {
         // A missing row can shift every subsequent line. Re-align both halves independently.
         let middle = (lines.count + 1) / 2
         let first = try await translateAligned(
-            lines.prefix(middle), targetLanguage: targetLanguage, provider: provider, translator: translator
+            lines.prefix(middle), targetLanguage: targetLanguage, provider: provider,
+            maxCharacters: maxCharacters, translator: translator
         )
         let second = try await translateAligned(
-            lines.dropFirst(middle), targetLanguage: targetLanguage, provider: provider, translator: translator
+            lines.dropFirst(middle), targetLanguage: targetLanguage, provider: provider,
+            maxCharacters: maxCharacters, translator: translator
         )
         return first + second
     }
