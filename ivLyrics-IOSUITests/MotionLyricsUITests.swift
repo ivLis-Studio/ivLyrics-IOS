@@ -47,7 +47,7 @@ final class MotionLyricsUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(root.exists, "A tap on the page must not close the mode")
         close.tap()
-        wait("closed", timeout: 12) { !root.exists && window.frame.width < window.frame.height }
+        wait("closed") { !root.exists && window.frame.width < window.frame.height }
         capture("motion-closed")
     }
 
@@ -70,7 +70,7 @@ final class MotionLyricsUITests: XCTestCase {
         capture("motion-from-menu")
         // The button shows from the moment the mode opens.
         closePoint(of: root, in: window).tap()
-        wait("closed", timeout: 12) { !root.exists && window.frame.width < window.frame.height }
+        wait("closed") { !root.exists && window.frame.width < window.frame.height }
         pause(1)
         capture("motion-menu-closed")
     }
@@ -116,7 +116,9 @@ final class MotionLyricsUITests: XCTestCase {
         add(screenshot)
     }
 
-    private func wait(_ step: String, timeout: TimeInterval = 8, _ condition: @escaping () -> Bool) {
+    /// A loaded CI runner has needed 6.6 seconds to read the window frame once, so a condition that
+    /// already holds can take a while to confirm.
+    private func wait(_ step: String, timeout: TimeInterval = 30, _ condition: @escaping () -> Bool) {
         XCTAssertTrue(settles(within: timeout, condition), "Timed out at: \(step)")
     }
 

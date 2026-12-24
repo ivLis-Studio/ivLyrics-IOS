@@ -67,6 +67,7 @@ on:
       - 'ivLyrics-IOSUITests/**'
       - 'ivLyrics-IOSUITests/SetupFlowUITests.swift'
       - 'scripts/test-settings-ui.py'
+      - 'scripts/prepare-ui-simulator.sh'
       - 'scripts/test-settings-navigation.sh'
       - 'scripts/test-setup-flows.py'
       - 'scripts/sync-setup-i18n.py'
@@ -136,6 +137,7 @@ on:
       - 'ivLyrics-IOSUITests/**'
       - 'ivLyrics-IOSUITests/SetupFlowUITests.swift'
       - 'scripts/test-settings-ui.py'
+      - 'scripts/prepare-ui-simulator.sh'
       - 'scripts/test-settings-navigation.sh'
       - 'scripts/test-setup-flows.py'
       - 'scripts/sync-setup-i18n.py'
@@ -241,6 +243,7 @@ jobs:
             abort "No available iPhone Simulator" unless device
             puts device.fetch("udid")
           ')"
+          bash scripts/prepare-ui-simulator.sh "$ivlyrics_ui_device" "$RUNNER_TEMP/settings-ui-derived"
           xcodebuild \
             -project ivLyrics-IOS.xcodeproj \
             -scheme ivLyrics-IOS \
