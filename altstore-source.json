@@ -20,6 +20,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "2.0.28",
+          "buildVersion": "103",
+          "date": "2026-12-24",
+          "localizedDescription": "v2.0.28은 한국어 노래 안에 포함된 외국어 가사의 번역을 보완하고, 발음 우선 표시 및 커뮤니티 싱크 재생의 정확성을 개선합니다. 서로 길이가 다른 앨범·싱글 에디션에서도 녹음된 싱크 시점에 맞춰 가사가 표시되며, 기존 캐시도 한 번 갱신됩니다. 이번 빌드는 iOS 버전 2.0.28, 빌드 103으로 준비되었습니다.\n\nv2.0.28 improves translations for foreign-language lines in Korean songs, while also fixing pronunciation-first display and community-sync playback accuracy. Lyrics now follow their recorded sync times even across album and single editions with different durations, and existing cached lyrics are refreshed once. This build is prepared as iOS version 2.0.28, build 103.",
+          "downloadURL": "https://github.com/ivLis-Studio/ivLyrics-IOS/releases/download/v2.0.28/ivLyrics-IOS-v2.0.28-unsigned.ipa",
+          "size": 15178473,
+          "sha256": "f188a328cf2ca401ce1b55e4779bc325912141fa236f0203e0c2ddd1fbb8ff5e",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.0.27",
           "buildVersion": "102",
           "date": "2026-12-24",
