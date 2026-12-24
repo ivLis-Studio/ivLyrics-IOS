@@ -191,6 +191,20 @@ private struct LrclibPlaybackChecks {
         check(reusesCurrent && !reusesStale && reusesManual,
               "LRCLIB lyrics cached before their spaces were restored reload, while a manual choice stays")
 
+        // Up to 2.0.27 community sync was shifted by 30% of the length difference between editions that
+        // share an ISRC, and the shifted times are in the disk cache.
+        let community = LyricsResult(lines: reapplied.lines, providerLabel: "ivLyrics sync-data + LRCLIB", detail: "", karaoke: true,
+                                     providerId: "lrclib", selectionPolicyKey: "provider-policy-v2|fixture" + LrcParser.lrclibTextCacheRevision,
+                                     syncType: "character", syncPoints: 26)
+        let reusesShifted = await repo.reusesDiskEntry(community)
+        let reusesRecorded = await repo.reusesDiskEntry(await repo.marked(community))
+        let reusesManualTiming = await repo.reusesDiskEntry(community.withSelection(providerId: "lrclib", selectionPolicyKey: "manual"))
+        check(!reusesShifted && reusesRecorded && reusesManualTiming,
+              "Community timing cached with the old shift reloads once, while a manual choice stays")
+        let unison = community.withSelection(providerId: "unison", selectionPolicyKey: "provider-policy-v2|fixture")
+        let reusesUnison = await repo.reusesDiskEntry(await repo.marked(unison))
+        check(reusesUnison, "Community timing on a provider with its own timing revision stays reusable")
+
         let edge = candidateBody(plain: "Go,  go!\n你好世界\nOther word?\nunrelated row\ntwo words",
                                  synced: "[00:01.00]Go, go!\n[00:02.00]\n[00:03.00]你好世界\n[00:04.00]Otherword!\n[00:05.00]twowords")
         LrclibFixtureProtocol.reset { _ in .init(body: edge) }

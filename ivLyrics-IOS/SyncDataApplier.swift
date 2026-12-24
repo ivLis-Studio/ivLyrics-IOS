@@ -2,8 +2,7 @@ import Foundation
 
 enum SyncDataApplier {
     private typealias Timing = SyncDataV6Codec.Timing
-    private static let durationOffsetMinDiffMs: Int64 = 500
-    private static let durationFrontOffsetRatio = 0.3
+    private static let editionLengthDiffMs: Int64 = 500
     private static let maxStyleRangesPerLine = 256
     private static let validStyleKinds: Set<String> = [
         "vocal", "effect", "adlib", "pulse", "wave", "sparkle", "echo", "whisper",
@@ -83,12 +82,12 @@ enum SyncDataApplier {
             }
         }
 
-        let durationAdjustment = computeDurationAdjustment(syncBody: syncBody, track: track)
-        if durationAdjustment.offsetMs != 0 {
-            syncLines = shiftSyncTimes(syncLines, offsetSeconds: Double(durationAdjustment.offsetMs) / 1000.0)
-            diagnostics.append("duration offset applied: frontOffset=\(durationAdjustment.offsetMs)ms / registered=\(durationAdjustment.registeredDurationMs)ms / current=\(durationAdjustment.currentDurationMs)ms / diff=\(durationAdjustment.diffMs)ms / rearRemainder=\(durationAdjustment.diffMs - durationAdjustment.offsetMs)ms / frontRatio=\(durationFrontOffsetRatio)")
-        } else if durationAdjustment.registeredDurationMs > 0, durationAdjustment.currentDurationMs > 0, durationAdjustment.diffMs != 0 {
-            diagnostics.append("duration offset skipped: registered=\(durationAdjustment.registeredDurationMs)ms / current=\(durationAdjustment.currentDurationMs)ms / diff=\(durationAdjustment.diffMs)ms")
+        let recordedMs = normalizeDurationMs(syncBody["trackDurationMs"], syncBody["durationMs"], syncBody["duration_ms"])
+        let currentMs = max(0, track?.durationMs ?? 0)
+        if recordedMs > 0, currentMs > 0, abs(currentMs - recordedMs) >= editionLengthDiffMs {
+            // Editions that share an ISRC can differ in length, but the difference is almost
+            // always after the singing, so the marks are used as recorded.
+            diagnostics.append("recorded on an edition of another length: registered=\(recordedMs)ms / current=\(currentMs)ms")
         }
 
         let fullChars = IvLyricsUtilities.splitChars(baseLines.joined())
@@ -743,44 +742,6 @@ enum SyncDataApplier {
         }
     }
 
-    private static func shiftSyncTimes(_ lines: [SyncLine], offsetSeconds: Double) -> [SyncLine] {
-        lines.map { line in
-            SyncLine(
-                start: line.start,
-                end: line.end,
-                chars: shiftTimes(line.chars, offsetSeconds: offsetSeconds),
-                granularity: line.granularity,
-                speaker: line.speaker,
-                speakerColor: line.speakerColor,
-                speakerFallback: line.speakerFallback,
-                kind: line.kind,
-                styleRanges: line.styleRanges,
-                parts: line.parts.map { $0.withChars(shiftTimes($0.chars, offsetSeconds: offsetSeconds)) },
-                hiddenRanges: line.hiddenRanges
-            )
-        }
-    }
-
-    private static func shiftTimes(_ values: Timing, offsetSeconds: Double) -> Timing {
-        values.shifted(by: offsetSeconds)
-    }
-
-    private static func computeDurationAdjustment(syncBody: [String: Any], track: TrackSnapshot?) -> DurationAdjustment {
-        let currentDurationMs = track?.durationMs ?? 0
-        guard currentDurationMs > 0 else {
-            return DurationAdjustment(registeredDurationMs: 0, currentDurationMs: currentDurationMs, diffMs: 0, offsetMs: 0)
-        }
-        let registeredDurationMs = normalizeDurationMs(syncBody["trackDurationMs"], syncBody["durationMs"], syncBody["duration_ms"])
-        guard registeredDurationMs > 0 else {
-            return DurationAdjustment(registeredDurationMs: 0, currentDurationMs: currentDurationMs, diffMs: 0, offsetMs: 0)
-        }
-        let diffMs = currentDurationMs - registeredDurationMs
-        if abs(diffMs) < durationOffsetMinDiffMs {
-            return DurationAdjustment(registeredDurationMs: registeredDurationMs, currentDurationMs: currentDurationMs, diffMs: diffMs, offsetMs: 0)
-        }
-        return DurationAdjustment(registeredDurationMs: registeredDurationMs, currentDurationMs: currentDurationMs, diffMs: diffMs, offsetMs: Int64((Double(diffMs) * durationFrontOffsetRatio).rounded()))
-    }
-
     static func normalizeDurationMs(_ values: Any?...) -> Int64 {
         for value in values {
             guard let value, !(value is NSNull) else { continue }
@@ -1069,21 +1030,6 @@ enum SyncDataApplier {
                 chars: nextChars
             )
         }
-
-        func withChars(_ nextChars: Timing) -> ParallelPart {
-            ParallelPart(
-                id: id,
-                role: role,
-                speaker: speaker,
-                speakerColor: speakerColor,
-                speakerFallback: speakerFallback,
-                kind: kind,
-                granularity: granularity,
-                ranges: ranges,
-                join: join,
-                chars: nextChars
-            )
-        }
     }
 
     private struct RangeValue {
@@ -1104,13 +1050,6 @@ enum SyncDataApplier {
     private struct ShiftedRanges {
         var ranges: [RangeValue]
         var removedLeadingChars: Int
-    }
-
-    private struct DurationAdjustment {
-        var registeredDurationMs: Int64
-        var currentDurationMs: Int64
-        var diffMs: Int64
-        var offsetMs: Int64
     }
 
     private struct StripResult {

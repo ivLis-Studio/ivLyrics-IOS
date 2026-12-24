@@ -79,13 +79,6 @@ enum SyncDataV6Codec {
             }
             return Timing(marks: next, count: bounds.count, endMs: bounds.upperBound == count ? endSeconds.map { Int64(($0 * 1000).rounded()) } : nil)
         }
-        func shifted(by seconds: Double) -> Timing {
-            if let legacy { return Timing(legacy.map { Swift.max(0, (($0 + seconds) * 1000).rounded() / 1000) },
-                endSeconds: endSeconds.map { Swift.max(0, (($0 + seconds) * 1000).rounded() / 1000) }) }
-            let offset = Int64((seconds * 1000).rounded())
-            return Timing(marks: marks.map { Mark(end: $0.end, ms: Swift.max(0, $0.ms + offset), unit: $0.unit) }, count: count,
-                endMs: endSeconds.map { Swift.max(0, Int64(($0 * 1000).rounded()) + offset) })
-        }
     }
 
     private static func require(_ condition: Bool, _ reason: String) throws {

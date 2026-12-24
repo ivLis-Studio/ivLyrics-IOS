@@ -191,7 +191,8 @@ actor LyricsRepository {
             cache.removeValue(forKey: key)
             return nil
         }
-        guard OpenLyricsProvider.canReuseCachedResult(entry.result), Self.hasCurrentProviderTiming(entry.result) else {
+        guard OpenLyricsProvider.canReuseCachedResult(entry.result), Self.hasCurrentProviderTiming(entry.result),
+              Self.hasCurrentSyncTiming(entry.result) else {
             cache.removeValue(forKey: key)
             return nil
         }
@@ -225,6 +226,9 @@ actor LyricsRepository {
         if marked.providerId == "lrclib", !marked.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision) {
             marked.selectionPolicyKey += LrcParser.lrclibTextCacheRevision
         }
+        if !Self.hasCurrentSyncTiming(marked) {
+            marked.selectionPolicyKey = Self.syncTimingCacheRevision + marked.selectionPolicyKey
+        }
         if !Self.hasCurrentProviderTiming(marked) {
             marked.selectionPolicyKey = Self.providerTimingCacheRevision + marked.selectionPolicyKey
         }
@@ -240,12 +244,21 @@ actor LyricsRepository {
             || result.selectionPolicyKey.hasPrefix(providerTimingCacheRevision)
     }
 
+    /// Changes when community sync gives the same lyrics other times, so cached results are timed again.
+    private static let syncTimingCacheRevision = "sync-timing-v2|"
+
+    private static func hasCurrentSyncTiming(_ result: LyricsResult) -> Bool {
+        result.selectionPolicyKey == "manual" || !result.hasCommunityTiming
+            || result.selectionPolicyKey.contains(syncTimingCacheRevision)
+    }
+
     private func reusableDiskCachedLyrics(_ key: String) -> LyricsResult? {
         guard let result = diskCache.get(key) else { return nil }
         // A manual LRCLIB choice is kept, since reloading it would lose the user's selection.
         let lrclibTextIsCurrent = result.providerId != "lrclib" || result.selectionPolicyKey == "manual"
             || result.selectionPolicyKey.hasSuffix(LrcParser.lrclibTextCacheRevision)
-        guard OpenLyricsProvider.canReuseCachedResult(result), lrclibTextIsCurrent, Self.hasCurrentProviderTiming(result) else {
+        guard OpenLyricsProvider.canReuseCachedResult(result), lrclibTextIsCurrent,
+              Self.hasCurrentProviderTiming(result), Self.hasCurrentSyncTiming(result) else {
             diskCache.remove(key)
             return nil
         }

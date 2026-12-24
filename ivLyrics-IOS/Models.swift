@@ -1586,6 +1586,11 @@ struct LyricsResult: Codable, Equatable, Sendable {
         self.syncPoints = max(0, syncPoints)
     }
 
+    /// Whether the timing comes from community sync data instead of the lyrics provider.
+    var hasCommunityTiming: Bool {
+        karaoke && (!contributors.isEmpty || syncPoints > 0)
+    }
+
     func withSelection(providerId: String, selectionPolicyKey: String) -> LyricsResult {
         LyricsResult(
             lines: lines,

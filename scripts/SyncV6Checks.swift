@@ -29,6 +29,10 @@ private func flatten(_ target: [String: Any], length: Int) -> [String: Any] {
 private func expandedSyllables(_ syllables: [LyricsLine.Syllable]) -> [[String: Any]] {
     syllables.flatMap { syllable in IvLyricsUtilities.splitChars(syllable.text).map { ["text": $0, "start": syllable.startTimeMs, "style": syllable.styleKey] as [String: Any] } }
 }
+private func edition(_ durationMs: Int64) -> TrackSnapshot {
+    TrackSnapshot(title: "青ノ栞歌", artist: "FantasticYouth", album: "生生動動",
+                  mediaId: "spotify:track:7DHUkDjvmbesaWzBxwofkM", isrc: "JPPO02203209", durationMs: durationMs)
+}
 @main struct SyncV6Checks {
     static func main() throws {
         let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [String: Any]
@@ -44,8 +48,8 @@ private func expandedSyllables(_ syllables: [LyricsLine.Syllable]) -> [[String: 
                 if name == "line" { check(timing.storedMarkCount == 1 && timing.count == 9, "Line timing is compact") }
                 if name == "word" { check(timing.storedMarkCount == 3 && timing.count == 9, "Word timing is compact") }
                 if name == "mixed" { check(timing.unit(at: 0, fallback: "") == "word" && timing.unit(at: 2, fallback: "") == "character", "Mixed units retained") }
-                let sliced = timing.sliced(1..<length), shifted = sliced.shifted(by: 0.123)
-                check(Array(shifted) == Array(timing.dropFirst()).map { (($0 + 0.123) * 1000).rounded() / 1000 }, "Slice/offset preserves marks: \(name)")
+                let sliced = timing.sliced(1..<length)
+                check(Array(sliced) == Array(timing.dropFirst()), "Slice preserves marks: \(name)")
                 check(sliced.endSeconds == timing.endSeconds, "Surviving last character retains held end")
             }
             let count = expected.map { ($0["end"] as! Int) + 1 }.max()!
@@ -62,6 +66,22 @@ private func expandedSyllables(_ syllables: [LyricsLine.Syllable]) -> [[String: 
                 for (part, oldPart) in zip(line.vocalParts, before.vocalParts) {
                     check(part.text == oldPart.text, "Vocal text unchanged: \(name)")
                     check(NSArray(array: expandedSyllables(part.syllables)).isEqual(to: expandedSyllables(oldPart.syllables)), "Vocal timing/styles unchanged: \(name)")
+                }
+            }
+            // Editions that share an ISRC can differ in length. The marks are played as recorded in all of them.
+            var recorded = wire
+            recorded["trackDurationMs"] = 208_000
+            for duration: Int64 in [208_000, 212_377, 203_623, 303_000] {
+                let played = SyncDataApplier.applyWithDiagnostics(baseLyrics: base, syncBody: recorded, track: edition(duration)).lines
+                check(played.count == native.lines.count, "Edition line count: \(name)")
+                for (line, expected) in zip(played, native.lines) {
+                    check(line.startTimeMs == expected.startTimeMs && line.endTimeMs == expected.endTimeMs
+                          && NSArray(array: expandedSyllables(line.syllables)).isEqual(to: expandedSyllables(expected.syllables)),
+                          "Edition of \(duration) ms: \(name)")
+                    for (part, expectedPart) in zip(line.vocalParts, expected.vocalParts) {
+                        check(NSArray(array: expandedSyllables(part.syllables)).isEqual(to: expandedSyllables(expectedPart.syllables)),
+                              "Edition vocal of \(duration) ms: \(name)")
+                    }
                 }
             }
             if name == "parallel-held" {
