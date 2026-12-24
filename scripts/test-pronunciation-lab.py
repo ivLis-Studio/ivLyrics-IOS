@@ -49,7 +49,7 @@ task = section(repository, "    private func loadSupplementTask(", "    private 
 line_pronunciation = section(task, "                func loadLinePronunciation(", "                // With synced pronunciation on")
 assert "for providerId in settings.linePronunciationProviderIds {" in line_pronunciation
 assert "if provider.pronunciationOnly {" in line_pronunciation and "loadPronunciationLabLines(" in line_pronunciation
-translation = section(task, "            } else {\n                let prompt = buildTranslationPrompt(", "            await liveState.finish(")
+translation = section(task, "                let prompt = buildTranslationPrompt(", "            await liveState.finish(")
 assert "if provider.pronunciationOnly { continue }" in translation, "lyrics translation must skip it"
 metadata = section(repository, "    func loadMetadataTranslation(", "    func loadTmi(")
 assert "if provider.pronunciationOnly { continue }" in metadata, "metadata translation must skip it"

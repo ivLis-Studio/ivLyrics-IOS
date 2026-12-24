@@ -18,6 +18,10 @@ on:
       - 'ivLyrics-IOS/LrcRedLyricsProvider.swift'
       - 'ivLyrics-IOS/KeylessTranslationProviders.swift'
       - 'scripts/test-keyless-translation.py'
+      - 'ivLyrics-IOS/SameLanguageLyrics.swift'
+      - 'ivLyrics-IOS/AiLyricsRepository.swift'
+      - 'scripts/test-same-language-lyrics.py'
+      - 'scripts/fixtures/same-language-lyrics.json'
       - 'ivLyrics-IOS/PronunciationFirst.swift'
       - 'ivLyrics-IOS/AppSettings.swift'
       - 'ivLyrics-IOS/Models.swift'
@@ -88,6 +92,10 @@ on:
       - 'ivLyrics-IOS/LrcRedLyricsProvider.swift'
       - 'ivLyrics-IOS/KeylessTranslationProviders.swift'
       - 'scripts/test-keyless-translation.py'
+      - 'ivLyrics-IOS/SameLanguageLyrics.swift'
+      - 'ivLyrics-IOS/AiLyricsRepository.swift'
+      - 'scripts/test-same-language-lyrics.py'
+      - 'scripts/fixtures/same-language-lyrics.json'
       - 'ivLyrics-IOS/PronunciationFirst.swift'
       - 'ivLyrics-IOS/AppSettings.swift'
       - 'ivLyrics-IOS/Models.swift'
@@ -211,6 +219,7 @@ jobs:
           python3 scripts/test-sync-v6.py
           python3 scripts/test-lyricsplus-transport.py
           python3 scripts/test-keyless-translation.py
+          python3 scripts/test-same-language-lyrics.py
           python3 scripts/test-local-lyrics.py
           python3 scripts/test-ai-models.py
           python3 scripts/test-openai-connections.py

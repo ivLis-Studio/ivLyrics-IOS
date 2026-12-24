@@ -464,6 +464,9 @@ final class AppViewModel: ObservableObject {
     var lyricsSupplementPronunciationProviderName: String { supplementProviderProgress.pronunciation }
     @Published private(set) var lyricsSupplementPronunciationLoading = false
     @Published private(set) var lyricsSupplementTranslationLoading = false
+    /// The voices of each line that get a translation, in display order, when the song already is
+    /// in the translation language (the foreign lines of a Korean song). Nil when every line does.
+    private(set) var translatedVoices: [Int: Set<Int>]?
     @Published private(set) var lyricsSupplementFuriganaLoading = false
     // lrc.red word timing generated for the displayed lyrics, and its progress.
     @Published private(set) var lyricsWordSyncLoading = false
@@ -4736,6 +4739,7 @@ final class AppViewModel: ObservableObject {
             return result
         }
 
+        translatedVoices = loading.voices
         setLyricsSupplementLoading(
             pronunciation: loading.pronunciation,
             translation: loading.translation,
@@ -5284,29 +5288,35 @@ final class AppViewModel: ObservableObject {
         if !pronunciation { schedulePronunciationTiming() }
     }
 
+    /// Whether a line still waits for its translation.
+    func translationLoading(line index: Int) -> Bool {
+        lyricsSupplementTranslationLoading && (translatedVoices.map { $0[index] != nil } ?? true)
+    }
+
     private func aiSupplementLoadingState(
         track: TrackSnapshot,
         base: LyricsResult,
         snapshot: AppSettings.Snapshot,
         sourceLang: String
-    ) -> (pronunciation: Bool, translation: Bool) {
+    ) -> (pronunciation: Bool, translation: Bool, voices: [Int: Set<Int>]?) {
         guard track.hasUsableMetadata,
               !base.lines.isEmpty,
               snapshot.enabled else {
-            return (false, false)
+            return (false, false, nil)
         }
         let payload = supplementDetectionPayload(lines: base.lines)
         guard !payload.trimmed.isEmpty else {
-            return (false, false)
+            return (false, false, nil)
         }
         let rule = snapshot.ruleForSource(sourceLang)
         let targetLang = snapshot.resolveTargetLanguage(sourceLang: sourceLang)
         // The same gate as AiLyricsRepository.loadSupplements: an AI provider or Pronunciation Lab.
         let pronunciationProviderReady = snapshot.hasLinePronunciationProvider
+        let voices = aiRepository.translatedVoices(in: base.lines, settings: snapshot, sourceLang: sourceLang, targetLang: targetLang)
         let translationRequested = rule.translationEnabled
-            && !snapshot.shouldSkipTranslation(sourceLang: sourceLang, resolvedTargetLang: targetLang)
+            && (voices != nil || !snapshot.shouldSkipTranslation(sourceLang: sourceLang, resolvedTargetLang: targetLang))
         let translation = translationRequested && snapshot.hasAnyTranslationProvider
-        return (rule.pronunciationEnabled && pronunciationProviderReady, translation)
+        return (rule.pronunciationEnabled && pronunciationProviderReady, translation, voices)
     }
 
     private func effectiveSelectedSourceLang(lines: [LyricsLine]) -> String {

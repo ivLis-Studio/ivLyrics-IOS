@@ -4144,7 +4144,7 @@ struct MainLyricPreviewPanel: View {
                 generatingText: model.aiTranslationLoadingText,
                 fallback: original,
                 speaker: line.speaker,
-                generating: model.lyricsSupplementTranslationLoading,
+                generating: model.translationLoading(line: lineIndex),
                 slotId: AppSettings.typoMainPreviewTranslation
             )
         }
@@ -5269,7 +5269,8 @@ struct LyricsTimelineView: View {
             continuousPositionMs: visualState.animating ? model.adjustedContinuousPositionMs : nil,
             alignment: settings.lyricsTextAlignment,
             pronunciationLoading: model.lyricsSupplementPronunciationLoading,
-            translationLoading: model.lyricsSupplementTranslationLoading,
+            translationLoading: model.translationLoading(line: index),
+            translatedVoices: model.translatedVoices?[index],
             typography: typography,
             speakerColors: speakerColors,
             pronunciationFill: pronunciationFill.lineFill(line),
@@ -6680,6 +6681,8 @@ struct LyricsLineView: View, Equatable {
     var alignment: String
     var pronunciationLoading: Bool
     var translationLoading: Bool
+    /// The voices that get a translation, in display order. Nil when all of them do.
+    var translatedVoices: Set<Int>? = nil
     var typography: AppSettings.TypographySettings
     var speakerColors: AppSettings.SpeakerColorSettings
     /// Timed pronunciation units when the pronunciation fill is on.
@@ -6702,6 +6705,7 @@ struct LyricsLineView: View, Equatable {
             && lhs.alignment == rhs.alignment
             && lhs.pronunciationLoading == rhs.pronunciationLoading
             && lhs.translationLoading == rhs.translationLoading
+            && lhs.translatedVoices == rhs.translatedVoices
             && lhs.typography == rhs.typography
             && lhs.speakerColors == rhs.speakerColors
             && lhs.pronunciationFill == rhs.pronunciationFill
@@ -6832,7 +6836,12 @@ struct LyricsLineView: View, Equatable {
                         .id(LyricsTimelineDisplayBuilder.vocalPartTargetID(lineIndex: lineIndex, line: line, partIndex: index))
                         }
                         if useVocalPartSupplements {
-                            vocalPartSupplements(part, active: partActive, animating: partAnimating)
+                            vocalPartSupplements(
+                                part,
+                                active: partActive,
+                                animating: partAnimating,
+                                translationLoading: translationLoading && translatedVoices?.contains(index) != false
+                            )
                         }
                     }
                     .padding(.top, vocalPartTopSpacing(index: index, parts: displayVocalParts))
@@ -6918,7 +6927,12 @@ struct LyricsLineView: View, Equatable {
     }
 
     @ViewBuilder
-    private func vocalPartSupplements(_ part: LyricsLine.VocalPart, active: Bool, animating: Bool) -> some View {
+    private func vocalPartSupplements(
+        _ part: LyricsLine.VocalPart,
+        active: Bool,
+        animating: Bool,
+        translationLoading: Bool
+    ) -> some View {
         let speakerColor = vocalPartActiveColor(part)
         let inactiveColor = vocalPartSupplementInactiveColor(part, active: active)
         let pronunciationText = distinctPronunciation(

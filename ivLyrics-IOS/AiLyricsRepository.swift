@@ -228,7 +228,10 @@ actor AiLyricsRepository {
         let rule = settings.ruleForSource(sourceLang)
         let targetLang = settings.resolveTargetLanguage(sourceLang: sourceLang)
         let pronunciationLang = settings.pronunciationLanguage
-        let translationSkipped = settings.shouldSkipTranslation(sourceLang: sourceLang, resolvedTargetLang: targetLang)
+        // Lyrics in the translation language are skipped, except for the foreign lines of a Korean song.
+        let foreignLines = sameLanguagePlan(for: requests, settings: settings, sourceLang: sourceLang, targetLang: targetLang)
+        let translationSkipped = foreignLines == nil
+            && settings.shouldSkipTranslation(sourceLang: sourceLang, resolvedTargetLang: targetLang)
         // A ready AI provider or Pronunciation Lab (keyless) can write line pronunciation.
         let pronunciationProviderReady = settings.hasLinePronunciationProvider
         let requestedPronunciation = rule.pronunciationEnabled
@@ -255,6 +258,7 @@ actor AiLyricsRepository {
             restorePronunciationSlots(trackKey: trackKey, cacheKey: pronunciationCacheKey)
         }
 
+        let foreignLinesKey = foreignLines == nil ? "" : SameLanguageLyrics.cacheKeySuffix
         let cacheKey = trackKey
             + "|source=\(sourceLang)"
             + "|detected=\(detectedSourceLang)"
@@ -263,6 +267,7 @@ actor AiLyricsRepository {
             // results keep their keys.
             + "|\(needsPronunciation ? settings.linePronunciationCacheKey : settings.cacheKey)"
             + "|text=\(IvLyricsUtilities.sha256(textPayload))"
+            + foreignLinesKey
         if !bypassCache {
             if let cached = memoryCache.value(forKey: cacheKey) {
                 let result = withBaseContributors(cached, baseResult: baseResult)
@@ -289,6 +294,8 @@ actor AiLyricsRepository {
         log("ai lyrics: providers=\(settings.enabledAIProviderOrder.joined(separator: ",")) / source=\(sourceLang)\(sourceLang.caseInsensitiveCompare(detectedSourceLang) == .orderedSame ? "" : " / detected=\(detectedSourceLang)") / pronunciation=\(pronunciationLang) / target=\(targetLang) / translation=\(rule.translationEnabled) / pronunciation=\(rule.pronunciationEnabled)")
         if translationSkipped {
             log("ai translation skipped: source language matches target (\(sourceLang) -> \(targetLang))")
+        } else if let foreignLines {
+            log("ai translation: foreign lines only, \(foreignLines.indices.count)/\(requests.count) (\(sourceLang) -> \(targetLang))")
         }
 
         var pronunciationValues = Array(repeating: "", count: requests.count)
@@ -327,7 +334,7 @@ actor AiLyricsRepository {
             textPayload: textPayload,
             task: supplementTaskTranslation,
             outputLang: targetLang
-        )
+        ) + foreignLinesKey
 
         if !bypassCache && needsPronunciation, let cached = cachedResult(pronunciationCacheKey) {
             pronunciationValues = extractSupplementValues(cached, requests: requests, pronunciation: true)
@@ -371,6 +378,7 @@ actor AiLyricsRepository {
                         settings: settings,
                         baseResult: baseResult,
                         requests: requests,
+                        foreignLines: nil,
                         taskCacheKey: pronunciationCacheKey,
                         task: supplementTaskPronunciation,
                         sourceLang: sourceLang,
@@ -391,6 +399,7 @@ actor AiLyricsRepository {
                         settings: settings,
                         baseResult: baseResult,
                         requests: requests,
+                        foreignLines: foreignLines,
                         taskCacheKey: translationCacheKey,
                         task: supplementTaskTranslation,
                         sourceLang: sourceLang,
@@ -432,11 +441,46 @@ actor AiLyricsRepository {
         return SupplementResponse(result: result, logs: logs, pronunciationLoading: false, translationLoading: false, hadError: hadError)
     }
 
+    /// The foreign lines to translate in lyrics that already are in the translation language. Nil
+    /// for every other song, and when nothing is left to translate.
+    nonisolated private func sameLanguagePlan(
+        for requests: [SupplementRequest],
+        settings: AppSettings.Snapshot,
+        sourceLang: String,
+        targetLang: String
+    ) -> SameLanguageLyrics? {
+        guard settings.shouldSkipTranslation(sourceLang: sourceLang, resolvedTargetLang: targetLang) else { return nil }
+        return SameLanguageLyrics(texts: requests.map(\.text), sourceLang: sourceLang, targetLang: targetLang)
+    }
+
+    /// The voices that loadSupplements translates when it requests only the foreign lines, in
+    /// display order for each line. Nil when it translates every line or none.
+    nonisolated func translatedVoices(
+        in lines: [LyricsLine],
+        settings: AppSettings.Snapshot,
+        sourceLang: String,
+        targetLang: String
+    ) -> [Int: Set<Int>]? {
+        let requests = buildSupplementRequests(lines)
+        guard let plan = sameLanguagePlan(for: requests, settings: settings, sourceLang: sourceLang, targetLang: targetLang) else {
+            return nil
+        }
+        let translated = Set(plan.indices)
+        var voices: [Int: Set<Int>] = [:]
+        var voice = 0
+        for (index, request) in requests.enumerated() {
+            voice = index > 0 && requests[index - 1].lineIndex == request.lineIndex ? voice + 1 : 0
+            if translated.contains(index) { voices[request.lineIndex, default: []].insert(voice) }
+        }
+        return voices
+    }
+
     private func loadSupplementTask(
         trackKey: String,
         settings: AppSettings.Snapshot,
         baseResult: LyricsResult,
         requests: [SupplementRequest],
+        foreignLines: SameLanguageLyrics?,
         taskCacheKey: String,
         task: String,
         sourceLang: String,
@@ -562,43 +606,54 @@ actor AiLyricsRepository {
                     )
                 }
             } else {
-                let prompt = buildTranslationPrompt(requests: requests, lang: targetLang)
+                let texts = requests.map(\.text)
+                // AI providers get foreign lines whole. Plain-text translators would leave a mostly
+                // Korean line untouched and get only its foreign phrases.
+                let foreignPhrases = foreignLines == nil ? nil
+                    : SameLanguageLyrics(texts: texts, sourceLang: sourceLang, targetLang: targetLang, phrases: true)
+                let promptRequests = foreignLines?.indices.map { requests[$0] } ?? requests
+                let prompt = buildTranslationPrompt(requests: promptRequests, lang: targetLang, foreignLinesOnly: foreignLines != nil)
+                let showRow = { [self] (row: Int, value: String, plan: SameLanguageLyrics?) async in
+                    guard await liveState.setTranslationRow(row, value: value, plan: plan) else { return }
+                    await emitSupplementPartial(
+                        baseResult: baseResult,
+                        requests: requests,
+                        settings: settings,
+                        sourceLang: sourceLang,
+                        targetLang: targetLang,
+                        pronunciationLang: pronunciationLang,
+                        rule: rule,
+                        translationSkipped: translationSkipped,
+                        liveState: liveState,
+                        partialUpdate: partialUpdate
+                    )
+                }
                 var resolvedValues: [String]?
                 var lastError: Error?
                 for providerId in settings.enabledAIProviderOrder {
                     guard let provider = AppSettings.aiProviderById(providerId) else { continue }
                     // Pronunciation Lab writes pronunciation only.
                     if provider.pronunciationOnly { continue }
+                    let plan = provider.answersPrompts ? foreignLines : foreignPhrases
+                    let rows = plan?.rows ?? texts
                     await liveState.reset(task: task)
                     do {
                         if provider.id == "deepl" {
                             guard let profile = settings.selectingAIProvider(provider.id), profile.hasApiKey else { continue }
                             await providerUpdate?(task, provider.label)
-                            resolvedValues = try await translateDeepL(texts: requests.map(\.text), language: targetLang, settings: profile)
+                            resolvedValues = try await translateDeepL(texts: rows, language: targetLang, settings: profile)
                         } else if provider.isLocal {
                             await providerUpdate?(task, provider.label)
                             log("translation attempt: provider=\(provider.label) / tier=\(settings.localAIConfiguration.tier.rawValue)")
                             // Lyrics on screen stream lines and run before prefetching for upcoming songs.
                             resolvedValues = try await LocalAIService.shared.translate(
-                                lines: requests.map(\.text),
+                                lines: rows,
                                 targetLanguage: targetLang,
                                 configuration: settings.localAIConfiguration,
                                 priority: partialUpdate == nil ? .background : .interactive,
                                 messages: .app(uiLanguage: settings.uiLang)
-                            ) { [self] index, value in
-                                await liveState.setValue(task: task, index: index, value: value)
-                                await emitSupplementPartial(
-                                    baseResult: baseResult,
-                                    requests: requests,
-                                    settings: settings,
-                                    sourceLang: sourceLang,
-                                    targetLang: targetLang,
-                                    pronunciationLang: pronunciationLang,
-                                    rule: rule,
-                                    translationSkipped: translationSkipped,
-                                    liveState: liveState,
-                                    partialUpdate: partialUpdate
-                                )
+                            ) { row, value in
+                                await showRow(row, value, plan)
                             }
                             log("translation response: provider=\(provider.label) / lines=\(resolvedValues?.count ?? 0)")
                         } else if provider.isKeyless {
@@ -606,7 +661,7 @@ actor AiLyricsRepository {
                             log("translation attempt: provider=\(provider.label)")
                             let result = try await keylessTranslationProviders.translate(
                                 providerId: provider.id,
-                                texts: requests.map(\.text),
+                                texts: rows,
                                 targetLanguage: targetLang
                             )
                             resolvedValues = result.values
@@ -619,29 +674,20 @@ actor AiLyricsRepository {
                             resolvedValues = try await loadSupplementValuesStreamFirst(
                                 prompt: prompt,
                                 settings: providerSettings,
-                                requests: requests,
+                                requests: promptRequests,
                                 taskName: task,
                                 log: log
-                            ) { [self] index, value in
-                                await liveState.setValue(task: task, index: index, value: value)
-                                await emitSupplementPartial(
-                                    baseResult: baseResult,
-                                    requests: requests,
-                                    settings: settings,
-                                    sourceLang: sourceLang,
-                                    targetLang: targetLang,
-                                    pronunciationLang: pronunciationLang,
-                                    rule: rule,
-                                    translationSkipped: translationSkipped,
-                                    liveState: liveState,
-                                    partialUpdate: partialUpdate
-                                )
+                            ) { row, value in
+                                await showRow(row, value, plan)
                             }
                         } else {
                             log("ai translation skipped: provider=\(provider.label) is not fully configured")
                             continue
                         }
-                        if resolvedValues != nil { break }
+                        if let values = resolvedValues {
+                            resolvedValues = plan?.restore(values) ?? values
+                            break
+                        }
                     } catch {
                         lastError = error
                         log("translation fallback: provider=\(provider.label) / error=\(error.localizedDescription)")
@@ -2185,13 +2231,20 @@ actor AiLyricsRepository {
         return headers
     }
 
-    private func buildTranslationPrompt(requests: [SupplementRequest], lang: String) -> String {
+    private func buildTranslationPrompt(requests: [SupplementRequest], lang: String, foreignLinesOnly: Bool) -> String {
         let langInfo = AppSettings.languageInfo(lang)
         let lineCount = requests.count
+        let mixedLanguageInstruction = foreignLinesOnly ? """
+        MIXED-LANGUAGE LYRICS:
+        - These lines come from a song that is mostly in \(langInfo.name). Every line contains words in another language.
+        - Translate only the words that are not in \(langInfo.name), and keep the existing \(langInfo.name) words as written. Change only the particles or endings needed to join them.
+
+
+        """ : ""
         return """
         You are a lyrics translator. Translate these \(lineCount) indexed rows of song lyrics into \(langInfo.name) (\(langInfo.nativeName)).
 
-        CRITICAL RULES:
+        \(mixedLanguageInstruction)CRITICAL RULES:
         - This is a TRANSLATION task - translate the MEANING of each line
         - Output must be written in \(langInfo.name) (\(langInfo.nativeName)) only
         - Do NOT output the original lyrics unchanged
@@ -2739,7 +2792,7 @@ actor AiLyricsRepository {
         return (nextPronunciation, nextTranslation)
     }
 
-    private func buildSupplementRequests(_ lines: [LyricsLine]) -> [SupplementRequest] {
+    nonisolated private func buildSupplementRequests(_ lines: [LyricsLine]) -> [SupplementRequest] {
         var requests: [SupplementRequest] = []
         for (lineIndex, line) in lines.enumerated() {
             let vocalRequests = displayedVocalPartRequests(line, lineIndex: lineIndex)
@@ -2752,7 +2805,7 @@ actor AiLyricsRepository {
         return requests
     }
 
-    private func displayedVocalPartRequests(_ line: LyricsLine, lineIndex: Int) -> [SupplementRequest] {
+    nonisolated private func displayedVocalPartRequests(_ line: LyricsLine, lineIndex: Int) -> [SupplementRequest] {
         guard !line.vocalParts.isEmpty else { return [] }
         var requests: [SupplementRequest] = []
         for (index, part) in line.vocalParts.enumerated() where part.role == "lead" {
@@ -2766,12 +2819,12 @@ actor AiLyricsRepository {
         return requests
     }
 
-    private func displayLineText(_ line: LyricsLine) -> String {
+    nonisolated private func displayLineText(_ line: LyricsLine) -> String {
         if !line.text.trimmed.isEmpty { return line.text.trimmed }
         return line.vocalParts.map { $0.text.trimmed }.filter { !$0.isEmpty }.joined(separator: " / ")
     }
 
-    private func displayPartText(_ part: LyricsLine.VocalPart) -> String {
+    nonisolated private func displayPartText(_ part: LyricsLine.VocalPart) -> String {
         if !part.text.trimmed.isEmpty { return part.text.trimmed }
         return part.syllables.map(\.text).joined().trimmed
     }
@@ -3684,6 +3737,8 @@ actor AiLyricsRepository {
         private var pronunciationLoading: Bool
         private var translationLoading: Bool
         private var hadError = false
+        /// Streamed rows of a same-language plan, until the line they belong to is complete.
+        private var planRows: [Int: String] = [:]
 
         init(
             pronunciation: [String],
@@ -3707,6 +3762,20 @@ actor AiLyricsRepository {
             }
         }
 
+        /// Returns whether to show the change. A row of a same-language plan changes its line once
+        /// every row of that line has arrived.
+        func setTranslationRow(_ row: Int, value: String, plan: SameLanguageLyrics?) -> Bool {
+            guard let plan else {
+                setValue(task: "translation", index: row, value: value)
+                return true
+            }
+            planRows[row] = value
+            guard let line = plan.text(ofRow: row, received: planRows), translation.indices.contains(line.index),
+                  translation[line.index] != line.value else { return false }
+            translation[line.index] = line.value
+            return true
+        }
+
         func finish(task: String, values: [String]) {
             if task == "pronunciation" {
                 pronunciation = values
@@ -3722,6 +3791,7 @@ actor AiLyricsRepository {
                 pronunciation = Array(repeating: "", count: pronunciation.count)
             } else {
                 translation = Array(repeating: "", count: translation.count)
+                planRows = [:]
             }
         }
 
