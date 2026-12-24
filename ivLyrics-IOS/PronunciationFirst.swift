@@ -71,6 +71,9 @@ enum PronunciationFirst {
                 syllables = swapped
             } else if let partIndex = Int(group.key.dropFirst(5)), parts.indices.contains(partIndex) {
                 let part = line.vocalParts[partIndex]
+                // A voice that carries the line's reading shows the line's translation as well.
+                let translation = part.pronunciationText.trimmed.isEmpty && part.translationText.trimmed.isEmpty
+                    ? line.translationText : part.translationText
                 parts[partIndex] = LyricsLine.VocalPart(
                     id: part.id,
                     role: part.role,
@@ -81,7 +84,7 @@ enum PronunciationFirst {
                     text: group.pronunciation,
                     syllables: swapped,
                     pronunciationText: part.text,
-                    translationText: part.translationText,
+                    translationText: translation,
                     furiganaText: ""
                 )
                 hasTimedParts = true

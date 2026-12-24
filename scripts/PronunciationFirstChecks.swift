@@ -53,12 +53,13 @@ private func karaokeUnits() -> [LyricsLine.Syllable] {
 
         // A single timed voice part carries the line reading.
         let lead = LyricsLine.VocalPart(id: "lead", role: "lead", speaker: "", kind: "vocal", text: "許される", syllables: karaokeUnits())
-        let parted = LyricsLine(startTimeMs: 1000, endTimeMs: 2200, text: "許される", vocalParts: [lead], pronunciationText: "유루사레루")
+        let parted = LyricsLine(startTimeMs: 1000, endTimeMs: 2200, text: "許される", vocalParts: [lead], pronunciationText: "유루사레루", translationText: "용서받다")
         let groups = PronunciationFirst.unitGroups(parted)
         check(groups.count == 1 && groups[0].key == "part:0" && groups[0].pronunciation == "유루사레루", "single voice uses the line reading")
         let partSwapped = PronunciationFirst.swapLine(parted, lineIndex: 0, timed: nil)
         check(partSwapped.vocalParts[0].text == "유루사레루" && partSwapped.pronunciationText.isEmpty
               && partSwapped.vocalParts[0].id == "lead", "voice part shows the reading")
+        check(partSwapped.vocalParts[0].translationText == "용서받다", "its translation shows below the part too")
 
         // AI items, prompt and response parsing.
         let items = PronunciationFirst.timingItems(karaoke)
