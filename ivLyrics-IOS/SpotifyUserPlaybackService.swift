@@ -201,6 +201,8 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
     private var authorizationClientId = ""
     private var queueUnavailableForAuthorization = false
     private var playbackRetryPolicy = SpotifyPlaybackRetryPolicy()
+    /// The renewal in progress. The stored tokens it replaces are shared by every window, so this is as well.
+    private static var tokenRefresh: (refreshToken: String, task: Task<Void, Error>)?
 
     var playbackPollingDelay: TimeInterval {
         max(3, playbackRetryPolicy.remainingDelay(now: ProcessInfo.processInfo.systemUptime))
@@ -744,14 +746,26 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
     }
 
     private func refreshAccessToken(clientId: String) async throws {
+        let refreshToken = refreshToken
         guard !clientId.isEmpty, !refreshToken.isEmpty else { return }
+        // Spotify accepts a refresh token once and answers a second use with invalid_grant, which signs the user out.
+        if let running = Self.tokenRefresh, running.refreshToken == refreshToken {
+            return try await running.task.value
+        }
         let params = [
             "client_id": clientId,
             "grant_type": "refresh_token",
             "refresh_token": refreshToken
         ]
-        let object = try await postTokenRequest(params)
-        saveTokenResponse(object, keepExistingRefreshToken: true)
+        let task = Task {
+            defer { if Self.tokenRefresh?.refreshToken == refreshToken { Self.tokenRefresh = nil } }
+            let object = try await postTokenRequest(params)
+            // Signed out, or signed in again, while Spotify was answering.
+            guard self.refreshToken == refreshToken else { throw CancellationError() }
+            saveTokenResponse(object, keepExistingRefreshToken: true)
+        }
+        Self.tokenRefresh = (refreshToken, task)
+        try await task.value
     }
 
     private func postTokenRequest(_ params: [String: String]) async throws -> [String: Any] {
