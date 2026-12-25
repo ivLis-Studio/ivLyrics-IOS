@@ -1883,7 +1883,7 @@ actor LyricsRepository {
             }
             return exists
         } catch {
-            markOpenDbUnavailable()
+            if !isCancellationError(error) { markOpenDbUnavailable() }
             log("sync-data opendb error: \(error.localizedDescription)")
             return false
         }
@@ -1893,7 +1893,7 @@ actor LyricsRepository {
         do {
             return try await loadOpenDbProviderMap(log: log) == nil
         } catch {
-            markOpenDbUnavailable()
+            if !isCancellationError(error) { markOpenDbUnavailable() }
             log("sync-data opendb error: \(error.localizedDescription)")
             return true
         }
@@ -1936,7 +1936,10 @@ actor LyricsRepository {
             }
             return refreshed
         } catch {
-            defaults.set(Double(now + openDbUnavailableRetryMs), forKey: "sync_data_opendb_unavailable_until_ms")
+            // Skipping a song cancels its download, which says nothing about the server.
+            if !isCancellationError(error) {
+                defaults.set(Double(now + openDbUnavailableRetryMs), forKey: "sync_data_opendb_unavailable_until_ms")
+            }
             throw error
         }
     }

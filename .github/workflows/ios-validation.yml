@@ -46,6 +46,8 @@ on:
       - 'scripts/test-vinyl.py'
       - 'scripts/test-lyric-runtime-cache.py'
       - 'scripts/test-lyrics-loading-flow.py'
+      - 'ivLyrics-IOS/OpenDBRefreshPolicy.swift'
+      - 'scripts/test-opendb-index.py'
       - 'scripts/test-pip-layout.py'
       - 'scripts/test-pip-lifecycle.py'
       - 'scripts/test-pip-suspension.py'
@@ -131,6 +133,8 @@ on:
       - 'scripts/test-vinyl.py'
       - 'scripts/test-lyric-runtime-cache.py'
       - 'scripts/test-lyrics-loading-flow.py'
+      - 'ivLyrics-IOS/OpenDBRefreshPolicy.swift'
+      - 'scripts/test-opendb-index.py'
       - 'scripts/test-pip-layout.py'
       - 'scripts/test-pip-lifecycle.py'
       - 'scripts/test-pip-suspension.py'
@@ -241,6 +245,7 @@ jobs:
           python3 scripts/test-vinyl-artwork.py
           python3 scripts/test-sync-load-reuse.py
           python3 scripts/test-lyrics-loading-flow.py
+          python3 scripts/test-opendb-index.py
           python3 scripts/test-lrclib-playback.py
           python3 scripts/test-sync-v6.py
           python3 scripts/test-lyricsplus-transport.py
