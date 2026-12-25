@@ -166,6 +166,29 @@ final class FuriganaRepository: NSObject, WKNavigationDelegate, WKScriptMessageH
         }
     }
 
+    /// Answers every waiting request and drops the page; the next request loads a new one.
+    private func discardWebView(_ reason: String) {
+        if let webView {
+            webView.navigationDelegate = nil
+            webView.configuration.userContentController.removeAllScriptMessageHandlers()
+            webView.stopLoading()
+        }
+        webView = nil
+        pageLoaded = false
+        queuedScripts.removeAll()
+        let waiting = pendingRequests.values
+        pendingRequests.removeAll()
+        for pending in waiting {
+            pending.resume(result: .init(result: pending.baseResult, logs: [reason], hadError: true))
+        }
+    }
+
+    /// WebKit doesn't bring a hidden page back after iOS ended its process, which holds the whole dictionary.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        discardWebView("furigana js: web view stopped")
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
         flushQueuedScripts()
@@ -193,12 +216,13 @@ final class FuriganaRepository: NSObject, WKNavigationDelegate, WKScriptMessageH
     }
 
     private func handleResult(requestId: String, payload: [String: Any]) {
-        guard let pending = pendingRequests.removeValue(forKey: requestId) else { return }
         guard Self.boolValue(payload["ok"]) else {
             let error = Self.stringValue(payload["error"])
-            pending.resume(result: .init(result: pending.baseResult, logs: [error.isEmpty ? "Kuromoji JS request failed" : error], hadError: true))
+            // The page remembers that its library or dictionary did not download and fails every later request too.
+            discardWebView(error.isEmpty ? "Kuromoji JS request failed" : error)
             return
         }
+        guard let pending = pendingRequests.removeValue(forKey: requestId) else { return }
         let lines = payload["lines"] as? [String] ?? []
         let annotated = Self.buildAnnotatedResult(baseResult: pending.baseResult, requests: pending.requests, annotations: lines)
         memoryCache.insert(annotated, forKey: pending.cacheKey)

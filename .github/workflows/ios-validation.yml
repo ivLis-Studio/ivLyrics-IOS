@@ -54,6 +54,8 @@ on:
       - 'scripts/test-pip-pinch.py'
       - 'scripts/test-lrcred.py'
       - 'scripts/test-pronunciation-first.py'
+      - 'ivLyrics-IOS/FuriganaRepository.swift'
+      - 'scripts/test-furigana-page.py'
       - 'scripts/PronunciationFirstChecks.swift'
       - 'scripts/test-spotify-dj.py'
       - 'scripts/test-spotify-app-remote.py'
@@ -141,6 +143,8 @@ on:
       - 'scripts/test-pip-pinch.py'
       - 'scripts/test-lrcred.py'
       - 'scripts/test-pronunciation-first.py'
+      - 'ivLyrics-IOS/FuriganaRepository.swift'
+      - 'scripts/test-furigana-page.py'
       - 'scripts/PronunciationFirstChecks.swift'
       - 'scripts/test-spotify-dj.py'
       - 'scripts/test-spotify-app-remote.py'
@@ -237,6 +241,7 @@ jobs:
           python3 scripts/test-lrcred.py
           python3 scripts/test-lyric-time-bounds.py
           python3 scripts/test-pronunciation-first.py
+          python3 scripts/test-furigana-page.py
           python3 scripts/test-video-sharing.py
           python3 scripts/test-lyric-runtime-cache.py
           python3 scripts/test-spotify-dj.py
