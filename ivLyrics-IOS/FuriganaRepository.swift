@@ -101,13 +101,13 @@ final class FuriganaRepository: NSObject, WKNavigationDelegate, WKScriptMessageH
         guard !prefix.isEmpty else { return }
         cacheGeneration += 1
         memoryCache.removeValues { key, _ in key.hasPrefix(prefix) }
-        diskCache.removeByKeyPrefix(prefix)
+        Task.detached { [diskCache] in diskCache.removeByKeyPrefix(prefix) }
     }
 
     func clearCache() {
         cacheGeneration += 1
         memoryCache.removeAll()
-        diskCache.clear()
+        Task.detached { [diskCache] in diskCache.clear() }
     }
 
     private func cachedResultFromDisk(for cacheKey: String) async -> LyricsResult? {

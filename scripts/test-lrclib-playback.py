@@ -80,6 +80,7 @@ enum OpenLyricsProvider {
 }
 """
 disk = (SRC / "DiskCaches.swift").read_text()
+production += "extension LyricsDiskCachePolicy {\n" + section(disk, "    fileprivate static func mayContainKey(", "    private static func removeFileIfUnchanged(") + "}\n"
 production += disk[disk.index("nonisolated final class LyricsDiskCache:"):]
 production += "\nprivate actor PlaybackProbe {\n"
 production += section(repo, "    private struct ProviderVariants", "    private var cache =")

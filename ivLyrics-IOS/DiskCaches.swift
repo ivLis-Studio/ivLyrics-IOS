@@ -146,6 +146,16 @@ nonisolated enum LyricsDiskCachePolicy {
         fileAccessLock.unlock()
     }
 
+    /// Whether a cache file can hold a key with this prefix, judged by its bytes: decoding every cached song to read
+    /// its key takes seconds. The encoder writes the key as "cacheKey":"...", with the same escapes as here.
+    fileprivate static func mayContainKey(withPrefix prefix: String, _ data: Data) -> Bool {
+        guard let encoded = try? JSONEncoder().encode([prefix]) else { return true }
+        let field = Data("\"cacheKey\":".utf8) + encoded.dropFirst().dropLast(2)
+        return data.withUnsafeBytes { bytes in
+            field.withUnsafeBytes { memmem(bytes.baseAddress, bytes.count, $0.baseAddress, $0.count) != nil }
+        }
+    }
+
     private static func removeFileIfUnchanged(
         at url: URL,
         modified: Date,
@@ -276,6 +286,7 @@ nonisolated final class LyricsDiskCache: @unchecked Sendable {
             for file in files where file.pathExtension == "json" {
                 do {
                     let data = try Data(contentsOf: file)
+                    guard LyricsDiskCachePolicy.mayContainKey(withPrefix: prefix, data) else { continue }
                     let envelope = try JSONDecoder().decode(Envelope.self, from: data)
                     if envelope.cacheKey.hasPrefix(prefix) {
                         try? FileManager.default.removeItem(at: file)
@@ -399,7 +410,9 @@ nonisolated final class RawResponseDiskCache: @unchecked Sendable {
             guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
             for file in files where file.pathExtension == "json" {
                 do {
-                    let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: file))
+                    let data = try Data(contentsOf: file)
+                    guard LyricsDiskCachePolicy.mayContainKey(withPrefix: prefix, data) else { continue }
+                    let envelope = try JSONDecoder().decode(Envelope.self, from: data)
                     if envelope.cacheKey.hasPrefix(prefix) {
                         try? FileManager.default.removeItem(at: file)
                     }
