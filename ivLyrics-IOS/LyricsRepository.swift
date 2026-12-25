@@ -70,6 +70,9 @@ actor LyricsRepository {
     private var spotifyTokenExpiresAtMs: Int64 = 0
     private var syncDataServerCacheBypassUntil: [String: Int64] = [:]
     private var syncDataServerCacheBypassAllUntilMs: Int64 = 0
+    // Songs with community sync by provider, read once per fetch. Every song looks itself up in thousands of ISRCs.
+    private var openDbProviderMap: (fetchedAtMs: Double, isrcs: [String: Set<String>])?
+    private var openDbRefresh: (id: UUID, task: Task<OpenDbRefresh, Error>)?
     // lrc.red word timing: one generation at a time and at most four waiting.
     private static let maxPendingWordSyncs = 4
     private static let wordSyncRetryMs: Int64 = 10 * 60 * 1000
@@ -803,16 +806,9 @@ actor LyricsRepository {
         guard !normalizedIsrc.isEmpty else { return [] }
         do {
             guard let providerMap = try await loadOpenDbProviderMap(log: log) else { return [] }
-            var result = Set<String>()
-            for (rawProvider, rawItems) in providerMap {
-                let provider = rawProvider.trimmed.lowercased()
-                guard AppSettings.lyricsProviderById(provider) != nil else { continue }
-                let items = rawItems as? [String] ?? []
-                if items.contains(where: { TrackSnapshot.normalizeIsrc($0) == normalizedIsrc }) {
-                    result.insert(provider)
-                }
-            }
-            return result
+            return Set(providerMap.keys.filter {
+                AppSettings.lyricsProviderById($0) != nil && providerMap[$0]?.contains(normalizedIsrc) == true
+            })
         } catch {
             if isCancellationError(error) {
                 return []
@@ -1872,12 +1868,7 @@ actor LyricsRepository {
                 log("sync-data opendb: unavailable, skip direct sync-data request")
                 return false
             }
-            let providerItems = providerMap.first { key, _ in
-                key.trimmed.lowercased() == normalizedProvider
-            }?.value as? [String]
-            let exists = providerItems?.contains(where: {
-                TrackSnapshot.normalizeIsrc($0) == normalizedIsrc
-            }) == true
+            let exists = providerMap[normalizedProvider]?.contains(normalizedIsrc) == true
             if !exists {
                 log("sync-data opendb: not listed, skip direct sync-data request / provider=\(normalizedProvider) / isrc=\(normalizedIsrc)")
             }
@@ -1899,45 +1890,78 @@ actor LyricsRepository {
         }
     }
 
-    private func loadOpenDbProviderMap(log: (String) -> Void) async throws -> [String: Any]? {
+    private struct OpenDbRefresh: Sendable {
+        var providerMap: [String: Set<String>]
+        var logs: [String]
+    }
+
+    private func loadOpenDbProviderMap(log: (String) -> Void) async throws -> [String: Set<String>]? {
         let now = nowMs()
         let unavailableUntil = Int64(defaults.double(forKey: "sync_data_opendb_unavailable_until_ms"))
         if unavailableUntil > now {
             return nil
         }
-        let cached = defaults.string(forKey: "sync_data_opendb_provider_map") ?? ""
-        if !cached.isEmpty,
-           OpenDBRefreshPolicy.isFresh(nowMs: now, fetchedAtMs: Int64(defaults.double(forKey: "sync_data_opendb_fetched_at_ms"))),
-           let object = try? jsonObject(cached) {
-            return object
+        if OpenDBRefreshPolicy.isFresh(nowMs: now, fetchedAtMs: Int64(defaults.double(forKey: "sync_data_opendb_fetched_at_ms"))),
+           let providerMap = storedOpenDbProviderMap() {
+            return providerMap
         }
+        // The current and the next song ask together, and a skipped song must not throw the download away.
+        let refresh: Task<OpenDbRefresh, Error>
+        if let openDbRefresh {
+            refresh = openDbRefresh.task
+        } else {
+            let id = UUID()
+            refresh = Task { try await refreshOpenDb(id: id, now: now) }
+            openDbRefresh = (id, refresh)
+        }
+        let refreshed = try await refresh.value
+        refreshed.logs.forEach(log)
+        return refreshed.providerMap
+    }
+
+    private func storedOpenDbProviderMap() -> [String: Set<String>]? {
+        let fetchedAtMs = defaults.double(forKey: "sync_data_opendb_fetched_at_ms")
+        if let openDbProviderMap, openDbProviderMap.fetchedAtMs == fetchedAtMs { return openDbProviderMap.isrcs }
+        guard let stored = defaults.string(forKey: "sync_data_opendb_provider_map"), !stored.isEmpty,
+              let object = try? jsonObject(stored) else { return nil }
+        // The ISRCs were normalized before they were stored.
+        let isrcs = Dictionary(object.map { ($0.key.trimmed.lowercased(), Set($0.value as? [String] ?? [])) },
+                               uniquingKeysWith: { $0.union($1) })
+        openDbProviderMap = (fetchedAtMs, isrcs)
+        return isrcs
+    }
+
+    private func refreshOpenDb(id: UUID, now: Int64) async throws -> OpenDbRefresh {
+        defer { if openDbRefresh?.id == id { openDbRefresh = nil } }
+        var logs = ["sync-data opendb manifest request"]
         do {
-            log("sync-data opendb manifest request")
             let manifest = try jsonObject(try await get("\(openDbRoot)/data/manifest.json"))
             let signature = openDbManifestSignature(manifest)
-            if !cached.isEmpty,
-               !signature.isEmpty,
+            if !signature.isEmpty,
                signature == (defaults.string(forKey: "sync_data_opendb_manifest_signature") ?? ""),
-               let providerMap = try? jsonObject(cached) {
+               let providerMap = storedOpenDbProviderMap() {
                 defaults.set(Double(now), forKey: "sync_data_opendb_fetched_at_ms")
                 defaults.set(0.0, forKey: "sync_data_opendb_unavailable_until_ms")
-                log("sync-data opendb manifest unchanged: cached provider map reused")
-                return providerMap
+                openDbProviderMap?.fetchedAtMs = Double(now)
+                logs.append("sync-data opendb manifest unchanged: cached provider map reused")
+                return OpenDbRefresh(providerMap: providerMap, logs: logs)
             }
 
-            let refreshed = try await refreshOpenDbProviderMap(manifest: manifest, log: log)
-            if let data = try? JSONSerialization.data(withJSONObject: refreshed),
+            let refreshed = try await refreshOpenDbProviderMap(manifest: manifest) { logs.append($0) }
+            // Clearing the cache meanwhile leaves this answer to the songs that wait for it.
+            if openDbRefresh?.id == id,
+               let data = try? JSONSerialization.data(withJSONObject: refreshed.mapValues { $0.sorted() }),
                let raw = String(data: data, encoding: .utf8) {
+                openDbProviderMap = (Double(now), refreshed)
                 defaults.set(raw, forKey: "sync_data_opendb_provider_map")
                 defaults.set(Double(now), forKey: "sync_data_opendb_fetched_at_ms")
                 defaults.set(signature, forKey: "sync_data_opendb_manifest_signature")
                 defaults.set(stringValue((manifest["base"] as? [String: Any])?["date"]), forKey: "sync_data_opendb_base_date")
                 defaults.set(0.0, forKey: "sync_data_opendb_unavailable_until_ms")
             }
-            return refreshed
+            return OpenDbRefresh(providerMap: refreshed, logs: logs)
         } catch {
-            // Skipping a song cancels its download, which says nothing about the server.
-            if !isCancellationError(error) {
+            if openDbRefresh?.id == id, !isCancellationError(error) {
                 defaults.set(Double(now + openDbUnavailableRetryMs), forKey: "sync_data_opendb_unavailable_until_ms")
             }
             throw error
@@ -1967,7 +1991,7 @@ actor LyricsRepository {
         return signature
     }
 
-    private func refreshOpenDbProviderMap(manifest: [String: Any], log: (String) -> Void) async throws -> [String: Any] {
+    private func refreshOpenDbProviderMap(manifest: [String: Any], log: (String) -> Void) async throws -> [String: Set<String>] {
         var providerMap: [String: Set<String>] = [:]
         if let base = manifest["base"] as? [String: Any] {
             try await mergeOpenDbProviderFile(providerMap: &providerMap, relativeUrl: stringValue(base["url"]), delta: false)
@@ -1980,9 +2004,8 @@ actor LyricsRepository {
         if let current = manifest["current"] as? [String: Any] {
             try await mergeOpenDbProviderFile(providerMap: &providerMap, relativeUrl: stringValue(current["url"]), delta: true)
         }
-        let plain = providerMap.mapValues { Array($0).sorted() }
-        log("sync-data opendb refreshed: lrclib=\(plain[lrclibProviderId]?.count ?? 0)")
-        return plain
+        log("sync-data opendb refreshed: lrclib=\(providerMap[lrclibProviderId]?.count ?? 0)")
+        return providerMap
     }
 
     private func mergeOpenDbProviderFile(providerMap: inout [String: Set<String>], relativeUrl: String, delta: Bool) async throws {
@@ -1999,7 +2022,8 @@ actor LyricsRepository {
 
     private func mergeOpenDbProviderObject(providerMap: inout [String: Set<String>], source: [String: Any]?, add: Bool) {
         guard let source else { return }
-        for (provider, rawEntries) in source {
+        for (rawProvider, rawEntries) in source {
+            let provider = rawProvider.trimmed.lowercased()
             let entries = rawEntries as? [String] ?? []
             var target = providerMap[provider] ?? []
             for entry in entries {
@@ -2024,6 +2048,8 @@ actor LyricsRepository {
     }
 
     private func clearOpenDbCache() {
+        openDbProviderMap = nil
+        openDbRefresh = nil
         defaults.removeObject(forKey: "sync_data_opendb_provider_map")
         defaults.removeObject(forKey: "sync_data_opendb_fetched_at_ms")
         defaults.removeObject(forKey: "sync_data_opendb_manifest_signature")

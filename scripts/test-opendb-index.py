@@ -19,7 +19,8 @@ def section(source, start, end):
     return source[first:source.index(end, first + len(start))]
 
 
-production = "".join(section(repository, start, end) for start, end in [
+state = "".join(line + "\n" for line in repository.splitlines() if line.startswith("    private var openDb"))
+production = state + "".join(section(repository, start, end) for start, end in [
     ("    private func availableSyncDataProviderIds(", "    private func canProviderParticipate("),
     ("    private func shouldRequestSyncDataFromOpenDb(", "    private func markSyncDataServerCacheBypass("),
     ("    private func markOpenDbUnavailable(", "    private func parseSyncDataResponse("),
@@ -27,7 +28,7 @@ production = "".join(section(repository, start, end) for start, end in [
     ("    private func jsonObject(", "    private func jsonArray("),
     ("    private func stringValue(", "    private func int64Value("),
     ("    private func nowMs(", "\n}\n"),
-]).replace("private func", "func")
+]).replace("private func", "func").replace("private struct", "struct")
 fixtures = section(models, "struct TrackSnapshot:", "struct LyricsLine:") + '''
 enum AppSettings {
     static func lyricsProviderById(_ id: String) -> String? { ["lrclib", "unison"].contains(id) ? id : nil }
@@ -37,7 +38,11 @@ actor Server {
     var requests: [String] = [], files: [String: String] = [:], failure: URLError?
     func publish(_ files: [String: String]) { self.files = files; requests = []; failure = nil }
     func fail(_ code: URLError.Code) { failure = URLError(code) }
-    func log(_ name: String) { requests.append(name) }
+    func answer(_ name: String) throws -> String {
+        requests.append(name)
+        if let failure { throw failure }
+        return files[name]!
+    }
 }
 actor Repository {
     let defaults: UserDefaults
@@ -46,10 +51,9 @@ actor Repository {
     init(defaults: UserDefaults) { self.defaults = defaults }
     func get(_ url: String) async throws -> String {
         let name = URL(string: url)!.lastPathComponent
-        await Server.shared.log(name)
+        let body = try await Server.shared.answer(name)
         try await Task.sleep(nanoseconds: 3_000_000)
-        if let failure = await Server.shared.failure { throw failure }
-        return await Server.shared.files[name]!
+        return body
     }
 // PRODUCTION
 }
@@ -113,6 +117,44 @@ import Foundation
         _ = await skipped.value
         listed = await providers(repository, isrc(0))
         check(listed == ["lrclib", "unison"], "The next song still finds its community sync")
+        requested = await requests()
+        check(requested.count == 6, "The next song continues the download of the skipped one: \(requested)")
+
+        // The current song and the next one in the queue.
+        await server.publish(files(deltas: 3, current: 50))
+        repository = Self.repository()
+        async let first = providers(repository, isrc(1)), second = providers(repository, isrc(2))
+        let both = await [first, second]
+        requested = await requests()
+        check(both == [["lrclib"], ["lrclib"]] && requested.count == 6, "Two songs share one download: \(requested)")
+
+        // The cache is cleared while an older list is loading.
+        await server.publish(files(deltas: 3, current: 50))
+        repository = Self.repository()
+        let older = Task { [repository] in await providers(repository, isrc(50)) }
+        while await requests().count < 6 { await Task.yield() }
+        await repository.clearOpenDbCache()
+        await server.publish(files(deltas: 3, current: 60))
+        listed = await providers(repository, isrc(60))
+        check(listed == ["lrclib"], "Clearing the cache loads the new list")
+        listed = await older.value
+        check(listed == ["lrclib"], "The song that waited for the older list still gets it")
+        listed = await providers(repository, isrc(60))
+        check(listed == ["lrclib"], "The older list doesn't replace the new one")
+
+        // Another window has refreshed the stored list.
+        let window = Self.repository(keepingData: true)
+        await server.publish(files(deltas: 3, current: 70))
+        UserDefaults(suiteName: suite)!.set(1.0, forKey: "sync_data_opendb_fetched_at_ms")
+        listed = await providers(window, isrc(70))
+        check(listed == ["lrclib"], "The other window has the new list")
+        listed = await providers(repository, isrc(70))
+        check(listed == ["lrclib"], "This window uses it")
+        UserDefaults(suiteName: suite)!.set(1.0, forKey: "sync_data_opendb_fetched_at_ms")
+        let before = await requests().count
+        listed = await providers(window, isrc(70))
+        requested = await requests()
+        check(listed == ["lrclib"] && requested.count == before + 1, "An unchanged manifest reuses the stored list")
 
         // A server that really fails is left alone for five minutes.
         await server.publish(files(deltas: 3, current: 50))
