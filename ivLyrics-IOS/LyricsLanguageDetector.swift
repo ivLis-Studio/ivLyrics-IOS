@@ -273,16 +273,17 @@ enum LyricsLanguageDetector {
         let lower = text.lowercased().precomposedStringWithCanonicalMapping
         let words = latinWords(lower)
         guard !words.isEmpty else { return nil }
+        let spoken = phraseWords(lower)
 
         if words.count < 4 {
             if containsAnyPhrase(
-                lower,
+                spoken,
                 ["aku cinta kamu", "aku sayang kamu", "cinta kamu"]
             ) {
                 return "id"
             }
             if containsAnyPhrase(
-                lower,
+                spoken,
                 ["aku sayang awak", "saya sayang awak", "cinta awak"]
             ) {
                 return "ms"
@@ -319,32 +320,32 @@ enum LyricsLanguageDetector {
         add(&scores, "pl", countCharacters(lower, polish) * 5)
 
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["ich bin", "du bist", "ich hab", "ich habe", "du hast",
              "wir sind", "es ist", "nicht mehr", "für dich", "mit dir"]
         ) {
             add(&scores, "de", 4)
         }
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["i am", "you are", "don't", "can't", "with you", "for you", "my heart"]
         ) {
             add(&scores, "en", 4)
         }
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["je suis", "tu es", "avec toi", "mon coeur", "mon cœur", "pour toi"]
         ) {
             add(&scores, "fr", 4)
         }
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["yo soy", "estoy aquí", "estoy aqui", "contigo", "mi corazón", "mi corazon"]
         ) {
             add(&scores, "es", 4)
         }
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["aku ingin", "aku bisa", "aku tak bisa", "aku tidak bisa",
              "kau dan aku", "karena aku", "karena kamu", "bersamamu",
              "denganmu", "cinta ini"]
@@ -352,7 +353,7 @@ enum LyricsLanguageDetector {
             add(&scores, "id", 4)
         }
         if containsAnyPhrase(
-            lower,
+            spoken,
             ["aku mahu", "aku boleh", "kau dan aku", "kerana aku",
              "kerana awak", "kerana kau", "bersamamu", "denganmu", "cinta ini"]
         ) {
@@ -434,7 +435,7 @@ enum LyricsLanguageDetector {
         return words
     }
 
-    private static func containsAnyPhrase(_ text: String, _ phrases: [String]) -> Bool {
+    private static func phraseWords(_ text: String) -> [Substring] {
         var words = ""
         var previousWasSeparator = true
         for character in text {
@@ -446,8 +447,14 @@ enum LyricsLanguageDetector {
                 previousWasSeparator = true
             }
         }
-        let searchable = " \(words.trimmingCharacters(in: .whitespaces)) "
-        return phrases.contains { searchable.contains(" \($0) ") }
+        return words.split(separator: " ")
+    }
+
+    private static func containsAnyPhrase(_ words: [Substring], _ phrases: [String]) -> Bool {
+        phrases.contains { phrase in
+            let wanted = phrase.split(separator: " ")
+            return words.indices.contains { words[$0...].starts(with: wanted) }
+        }
     }
 
     private static func countCharacters(_ text: String, _ candidates: String) -> Int {

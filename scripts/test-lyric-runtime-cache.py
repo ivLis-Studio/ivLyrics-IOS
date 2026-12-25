@@ -75,6 +75,7 @@ final class DetectionProbe {
     var lyricsTimingUpgrade: LyricsResult?
     var culturalAnnotationLineCache = AnnotationCache()
     var cachedCurrentLyricsSourceLang: String?
+    var lastDetectedSourceLang: (lines: [LyricsLine], language: String)?
     var selectedRuleSourceLang = "auto"
     // Pronunciation timing reads settings before any language detection; not exercised here.
     var lyricsResultRevision = 0
@@ -85,8 +86,8 @@ final class DetectionProbe {
 '''
 for prefix in ["@Published private(set) var lyricsResult =", "@Published private(set) var baseLyricsResult =",
                "var effectiveDetectedLyricsSourceLang:", "var effectiveSelectedRuleSourceLang:",
-               "private func currentLyricsSourceLang()", "private func detectedSourceLang(",
-               "private func supplementDetectionPayload("]:
+               "private func currentLyricsSourceLang()", "private func effectiveSelectedSourceLang(",
+               "private func detectedSourceLang(", "private func supplementDetectionPayload("]:
     code += declaration(model, prefix) + "\n"
 code += "}\n"
 assert "invalidateRuleConfigCache()" in declaration(settings, "func importCloudSettings(")
@@ -140,15 +141,37 @@ for _ in 0..<1000 {
 check(detections == 1, "2000 unchanged getters detect once")
 probe.baseLyricsResult = probe.lyricsResult
 probe.lyricsResult = lines("이것은 번역된 가사입니다")
-check(probe.effectiveSelectedRuleSourceLang == "ja" && detections == 2, "Supplements cannot replace base-source language")
+check(probe.effectiveSelectedRuleSourceLang == "ja" && detections == 1, "Supplements cannot replace base-source language")
+// A song load asks per step, and each translation that streams in replaces the shown lyrics.
+for _ in 0..<5 { check(probe.effectiveSelectedSourceLang(lines: probe.baseLyricsResult.lines) == "ja", "Each step of a load gets the language") }
+for shown in 0..<20 {
+    probe.lyricsResult.lines[shown % 3].translationText = "번역 \(shown)"
+    check(probe.effectiveSelectedRuleSourceLang == "ja", "Streamed translations keep the language")
+}
+check(detections == 1, "One song detects its language once")
 probe.baseLyricsResult = lines("안녕하세요 세상의 노래입니다")
-check(probe.effectiveSelectedRuleSourceLang == "ko" && detections == 3, "Replacing base lyrics invalidates detection")
+check(probe.effectiveSelectedRuleSourceLang == "ko" && detections == 2, "Replacing base lyrics invalidates detection")
 probe.selectedRuleSourceLang = "jp"
-check(probe.effectiveSelectedRuleSourceLang == "ja" && detections == 3, "Manual override is normalized without detecting again")
+check(probe.effectiveSelectedRuleSourceLang == "ja" && detections == 2, "Manual override is normalized without detecting again")
 probe.selectedRuleSourceLang = "auto"
 probe.baseLyricsResult = .empty("")
 probe.lyricsResult = .empty("")
-check(probe.effectiveSelectedRuleSourceLang == "en" && detections == 4, "Track reset cannot keep stale source language")
+check(probe.effectiveSelectedRuleSourceLang == "en" && detections == 3, "Track reset cannot keep stale source language")
+
+// The answers of the detector, including the phrases that decide between close languages.
+for (text, language) in [
+    ("I don't know why, my heart is with you\nYou are all that I need tonight", "en"),
+    ("Quiero estar contigo, mi corazón\nNo sé por qué te vas", "es"),
+    ("Je suis là pour toi, mon cœur\nEt je ne sais pas pourquoi", "fr"),
+    ("Ich bin nicht mehr da, für dich\nWir sind allein in der Nacht", "de"),
+    ("Aku tak bisa tanpa dirimu\nKarena aku cinta kamu", "id"),
+    ("Aku tak boleh tanpa awak\nKerana aku sayang awak", "ms"),
+    ("aku cinta kamu", "id"), ("saya sayang awak", "ms"), ("  AKU,  sayang -- kamu! ", "id"),
+    ("Em không biết đêm nay\nAnh yêu em mãi", "vi"),
+    ("오늘 밤 baby\n너와 함께", "ko"), ("愛してる", "ja"), ("我爱你 这是为了你", "zh-CN"), ("oh yeah", "en")
+] {
+    check(AiLyricsRepository.detectLanguage(text) == language, "Language of: \(text)")
+}
 print("LYRIC_RUNTIME_CACHE_PASSED assertions=\(count) ruleParses=\(parses) detections=\(detections)")
 '''
 with tempfile.TemporaryDirectory(prefix="ivlyrics-ios-runtime-") as directory:

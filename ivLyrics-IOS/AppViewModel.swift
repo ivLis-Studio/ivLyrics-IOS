@@ -744,6 +744,7 @@ final class AppViewModel: ObservableObject {
     private var lastPiPClockUpdateUptime: TimeInterval = 0
     private var cachedTimelineContext: LyricsTimelineContext?
     private var cachedCurrentLyricsSourceLang: String?
+    private var lastDetectedSourceLang: (lines: [LyricsLine], language: String)?
     private let culturalAnnotationLineCache = CulturalAnnotationLineCache()
     private var audioRouteObserver: NSObjectProtocol?
     private var spotifyMetadataHydrationTrackId = ""
@@ -5359,9 +5360,13 @@ final class AppViewModel: ObservableObject {
     }
 
     private func detectedSourceLang(lines: [LyricsLine]) -> String {
+        // Every step of a load and every translation that streams in asks about the same lines.
+        if let last = lastDetectedSourceLang, last.lines == lines { return last.language }
         let payload = supplementDetectionPayload(lines: lines)
         let normalized = AppSettings.normalizeLanguageCode(AiLyricsRepository.detectLanguage(payload))
-        return normalized.isEmpty ? "en" : normalized
+        let language = normalized.isEmpty ? "en" : normalized
+        lastDetectedSourceLang = (lines, language)
+        return language
     }
 
     private func currentLyricsSourceLang() -> String {
