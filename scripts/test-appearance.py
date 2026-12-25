@@ -23,6 +23,13 @@ def declaration(source, prefix):
     return source[start:end].replace("private ", "")
 
 
+# The moving title is measured with the font SwiftUI draws at the user's text size (macOS has no Dynamic Type to run).
+title = declaration(view, "private struct AndroidSlidingMetadataText")
+assert "return .custom(name, size: size)" in (SRC / "FontLoader.swift").read_text(), "The drawn font follows Dynamic Type"
+assert "UIFontMetrics(forTextStyle: .body).scaledFont(" in declaration(title, "var measuredFont: UIFont")
+assert ".dynamicTypeSize(textSize)" in title and "UIContentSizeCategory(textSize)" in title, "Drawn and measured at the same size"
+assert "let font = measuredFont" in title and "max(font.lineHeight, unscaledFont.lineHeight)" in title
+
 names = ["titleTapAction", "landscapeOriginalLyricsEnabled", "landscapeArtworkEnabled",
          "lyricsNotFoundNoticeEnabled", "backgroundVideoFallback", "backgroundVideoAspect", "backgroundVideoEdgeToEdge",
          "backgroundArtworkFixed"]

@@ -95,6 +95,7 @@ private struct AndroidSlidingMetadataText: View {
     @Environment(\.coveredPageDecorationsPaused) private var coveredPageDecorationsPaused
     @Environment(\.playbackAdvancing) private var playbackAdvancing
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var animationStart = Date()
 
     var body: some View {
@@ -103,7 +104,7 @@ private struct AndroidSlidingMetadataText: View {
 #endif
         let font = measuredFont
         let textWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        let lineHeight = ceil(font.lineHeight)
+        let lineHeight = ceil(max(font.lineHeight, unscaledFont.lineHeight))
 
         GeometryReader { proxy in
             let availableWidth = max(0, proxy.size.width)
@@ -120,6 +121,7 @@ private struct AndroidSlidingMetadataText: View {
 #endif
                 Text(text)
                     .font(typography.font(slotId: slotId, baseSize: baseSize))
+                    .dynamicTypeSize(textSize)
                     .foregroundStyle(color)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: true)
@@ -148,7 +150,20 @@ private struct AndroidSlidingMetadataText: View {
         typography.scaledSize(slotId: slotId, baseSize: baseSize)
     }
 
+    /// Larger than this the title would push the controls off the page.
+    private var textSize: DynamicTypeSize {
+        min(dynamicTypeSize, .xxxLarge)
+    }
+
+    /// The font as SwiftUI draws it: a custom font grows with the body text style.
     private var measuredFont: UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: unscaledFont,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        )
+    }
+
+    private var unscaledFont: UIFont {
         if let font = UIFont(name: fontName, size: pointSize) {
             return font
         }
