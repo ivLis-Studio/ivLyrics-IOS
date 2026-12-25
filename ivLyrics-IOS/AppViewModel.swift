@@ -4436,6 +4436,10 @@ final class AppViewModel: ObservableObject {
             self.publishFinalSupplementResult(finalResult)
             self.status = .loaded
             self.appendLog(self.settings.t(snapshot.enabled ? "status.ai_applied" : "status.ai_disabled"))
+            if self.currentYouTubeBackgroundRequestKey.isEmpty {
+                // The load this replaced asks for the video last, so it may not have got there.
+                await self.loadYouTubeIfNeeded(track: track, result: finalResult)
+            }
         }
     }
 

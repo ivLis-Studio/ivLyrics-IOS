@@ -38,15 +38,17 @@ flow = "\n".join(declaration(model, marker) for marker in [
     "    private func youtubeMetadataResult(",
     "    private func loadYouTubeIfNeeded(",
     "    func applyManualCandidate(",
+    "    private func regenerateCurrentAiSupplements(",
 ])
 metadata = "struct SpotifyTrackMatch { var spotifyId, title, artist, album, isrc: String; var durationMs: Int64; var artworkURL: URL? }\n"
 metadata += declaration(repository, "    private func hydratedTrack(") + "\n"
 fixtures = '''import Foundation
 @MainActor final class Settings {
     struct Background { var mode: String }
-    let snapshot = 0
+    struct Snapshot: Sendable { var enabled = true }
+    let snapshot = Snapshot()
     var backgroundMode = AppSettings.backgroundVideo
-    func snapshotForTrack(_ key: String) -> Int { 0 }
+    func snapshotForTrack(_ key: String) -> Snapshot { snapshot }
     func trackSyncOffsetMs(_ key: String) -> Int { 0 }
     func trackVideoSyncOffsetMs(_ key: String) -> Int { 0 }
     func effectiveBackgroundSettings(trackKey: String) -> Background { Background(mode: backgroundMode) }
@@ -64,12 +66,12 @@ enum LyricsRepository {
     var loads: [String] = []
     var answer: (TrackSnapshot) -> LyricsRepository.LoadedLyrics = { _ in fatalError() }
     var manualResult: LyricsResult?
-    func loadManualLrclibCandidate(track: TrackSnapshot, selected: ManualLrclibCandidate, settings: Int) async throws -> LyricsResult {
+    func loadManualLrclibCandidate(track: TrackSnapshot, selected: ManualLrclibCandidate, settings: Settings.Snapshot) async throws -> LyricsResult {
         guard let manualResult else { throw URLError(.timedOut) }
         return manualResult
     }
     func hasLocalLyrics(for track: TrackSnapshot) async -> Bool { false }
-    func loadLyrics(track: TrackSnapshot, settings: Int, spotifyUserAccessToken: String,
+    func loadLyrics(track: TrackSnapshot, settings: Settings.Snapshot, spotifyUserAccessToken: String,
                     onCachedLyricsLoaded: @escaping (LyricsRepository.LoadedLyrics) async -> Void, onProviderLoading: @escaping (String) async -> Void,
                     onSpotifyMetadataResolved: @escaping (LyricsRepository.ResolvedSpotifyMetadata) async -> Void) async throws -> LyricsRepository.LoadedLyrics {
         loads.append(track.stableKey)
@@ -225,6 +227,19 @@ import Foundation
             model.applyManualCandidate(candidate)
             await settle(model)
             check(model.status == .loaded && model.lyricsResult.lines == translated && model.lyricsRepository.loads.count == loads, "A failed LRCLIB choice leaves finished lyrics alone")
+        }
+        // A language or provider setting is changed while the song is still being translated.
+        let changed = Model()
+        changed.lyricsRepository.answer = answer
+        changed.supplementDelay = 60_000_000
+        changed.applySpotifyPlayback(update(TrackSnapshot(title: "Song", artist: "Artist", packageName: "spotify.web-api", mediaId: other, isrc: "USAAA2600001")), loadLyricsIfNeeded: true)
+        while !changed.aiLyricsGenerating { await Task.yield() }
+        check(changed.youtubeRepository.requests == 0, "The video is asked for after the translation")
+        for _ in 0..<2 {
+            changed.regenerateCurrentAiSupplements(statusKey: "saved")
+            await settle(changed)
+            check(changed.lyricsResult.lines == translated && changed.youtubeInfo != nil && changed.youtubeRepository.requests == 1,
+                  "Changing a setting loads the video background once, not \(changed.youtubeRepository.requests) times")
         }
         print("Lyrics loading flow regression: \(count) checks passed")
     }
