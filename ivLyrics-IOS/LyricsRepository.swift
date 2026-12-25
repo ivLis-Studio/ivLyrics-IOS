@@ -3034,11 +3034,14 @@ private final class LrclibCandidate {
         trackName = IvLyricsUtilities.firstNonEmpty(json["trackName"] as? String, json["name"] as? String)
         artistName = (json["artistName"] as? String) ?? ""
         albumName = (json["albumName"] as? String) ?? ""
+        // Publishers choose this number. A day keeps an impossible one unlikely to match and safe to convert.
+        let duration: Double
         if let number = json["duration"] as? NSNumber {
-            durationSeconds = number.doubleValue
+            duration = number.doubleValue
         } else {
-            durationSeconds = Double((json["duration"] as? String) ?? "") ?? 0
+            duration = Double((json["duration"] as? String) ?? "") ?? 0
         }
+        durationSeconds = min(duration, 86_400)
         if let value = json["instrumental"] as? Bool {
             instrumental = value
         } else if let value = json["instrumental"] as? NSNumber {

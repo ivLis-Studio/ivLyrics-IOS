@@ -1604,7 +1604,7 @@ enum OpenLyricsProvider {
         else if let value = value as? String { number = Double(value) }
         else { number = nil }
         guard let number, number.isFinite else { return nil }
-        return max(0, Int64(number.rounded()))
+        return Int64(min(max(number, 0), 86_400_000).rounded())
     }
 
     private static func double(_ value: Any?) -> Double {

@@ -676,9 +676,8 @@ enum LyricsPlusProvider {
         }
         guard let number,
               number.isFinite,
-              number >= 0,
-              number <= Double(Int64.max) else { return nil }
-        return Int64(number.rounded())
+              number >= 0 else { return nil }
+        return Int64(min(number, 86_400_000).rounded())
     }
 
     private static func positiveMilliseconds(_ value: Any?) -> Int64? {

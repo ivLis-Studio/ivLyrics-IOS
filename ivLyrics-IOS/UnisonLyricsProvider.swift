@@ -623,7 +623,7 @@ enum UnisonLyricsProvider {
             }
             if let match = offsetMatch,
                let parsedOffset = Int64(match[1]) {
-                offset = parsedOffset
+                offset = min(max(parsedOffset, -86_400_000), 86_400_000)
                 continue
             }
             let isMetadataLine: Bool

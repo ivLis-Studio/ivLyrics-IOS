@@ -16,6 +16,11 @@ on:
       - 'ivLyrics-IOS/SyncData*.swift'
       - 'ivLyrics-IOS/LyricsRepository.swift'
       - 'ivLyrics-IOS/LrcRedLyricsProvider.swift'
+      - 'ivLyrics-IOS/LrcParser.swift'
+      - 'ivLyrics-IOS/UnisonLyricsProvider.swift'
+      - 'ivLyrics-IOS/OpenLyricsProvider.swift'
+      - 'ivLyrics-IOS/LyricsPlusProvider.swift'
+      - 'scripts/test-lyric-time-bounds.py'
       - 'ivLyrics-IOS/KeylessTranslationProviders.swift'
       - 'scripts/test-keyless-translation.py'
       - 'ivLyrics-IOS/SameLanguageLyrics.swift'
@@ -95,6 +100,11 @@ on:
       - 'ivLyrics-IOS/SyncData*.swift'
       - 'ivLyrics-IOS/LyricsRepository.swift'
       - 'ivLyrics-IOS/LrcRedLyricsProvider.swift'
+      - 'ivLyrics-IOS/LrcParser.swift'
+      - 'ivLyrics-IOS/UnisonLyricsProvider.swift'
+      - 'ivLyrics-IOS/OpenLyricsProvider.swift'
+      - 'ivLyrics-IOS/LyricsPlusProvider.swift'
+      - 'scripts/test-lyric-time-bounds.py'
       - 'ivLyrics-IOS/KeylessTranslationProviders.swift'
       - 'scripts/test-keyless-translation.py'
       - 'ivLyrics-IOS/SameLanguageLyrics.swift'
@@ -219,6 +229,7 @@ jobs:
           python3 scripts/test-pip-pinch.py
           python3 scripts/test-vertical-bar.py
           python3 scripts/test-lrcred.py
+          python3 scripts/test-lyric-time-bounds.py
           python3 scripts/test-pronunciation-first.py
           python3 scripts/test-video-sharing.py
           python3 scripts/test-lyric-runtime-cache.py

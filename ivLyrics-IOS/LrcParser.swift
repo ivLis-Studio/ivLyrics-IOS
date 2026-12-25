@@ -19,8 +19,9 @@ enum LrcParser {
                   match.numberOfRanges >= 5 else {
                 continue
             }
-            let minutes = intGroup(match, 1, rawLine)
-            let seconds = intGroup(match, 2, rawLine)
+            // Anyone can publish to LRCLIB: a day bounds each number before the arithmetic can overflow.
+            let minutes = min(intGroup(match, 1, rawLine), 1_440)
+            let seconds = min(intGroup(match, 2, rawLine), 86_400)
             let fraction = stringGroup(match, 3, rawLine)
             let text = stringGroup(match, 4, rawLine).trimmed
             let startMs = Int64(minutes * 60_000 + seconds * 1_000 + fractionToMillis(fraction))

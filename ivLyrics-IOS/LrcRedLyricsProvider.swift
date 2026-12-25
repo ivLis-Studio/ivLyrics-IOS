@@ -464,7 +464,7 @@ enum LrcRedLyricsProvider {
         }
         let seconds = number.doubleValue
         guard seconds.isFinite, seconds >= 0 else { throw Failure(message: "Invalid word sync time") }
-        return Int64((seconds * 1000).rounded())
+        return Int64((min(seconds, 86_400) * 1000).rounded())
     }
 
     private static func jsonObject(_ body: String) -> [String: Any]? {
