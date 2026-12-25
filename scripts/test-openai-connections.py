@@ -17,7 +17,8 @@ def section(source, start, end):
 profile = section(settings, "    struct AIProviderProfile:", "    struct LyricsProvider:")
 storage = section(settings, "    var openAIConnections:", "    private func syncLegacyKeylessProvider(").replace("private func saveAIProviderProfileFromPublished", "func saveAIProviderProfileFromPublished")
 snapshot = section(settings, "        var hasApiKey:", "        var hasKeylessTranslationProvider:")
-snapshot += section(settings, "        var openAIConnectionSnapshots:", "        var hasSpotifyCredentials:")
+snapshot += section(settings, "        func selectingAIProvider(", "        var hasSpotifyCredentials:")
+snapshot += section(settings, "        var readyAIProviderSnapshots:", "        var hasReadyAIProvider:")
 cache = section(settings, "                    let encoder = JSONEncoder()", "                }\n            }\n            for rule in languageRules")
 helper = section(repository, "    private func withOpenAIConnections<T>", "    private func loadSupplementValuesStreamFirst(").replace("private func", "func")
 fixtures = '''import Foundation
@@ -27,8 +28,14 @@ enum IvLyricsUtilities {
     static func sha256(_ value: String) -> String { SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() }
 }
 final class AppSettings {
-    struct Provider: Hashable, Sendable { var id: String; var defaultBaseUrl = "https://api.openai.com/v1"; var defaultModel = "primary" }
+    struct Provider: Hashable, Sendable {
+        var id: String; var defaultBaseUrl = "https://api.openai.com/v1"; var defaultModel = "primary"
+        var translationOnly: Bool { id == "deepl" }
+        var isKeyless: Bool { false }
+        var answersPrompts: Bool { !translationOnly }
+    }
     static func providerById(_ id: String) -> Provider { Provider(id: id) }
+    static func aiProviderById(_ id: String) -> Provider? { Provider(id: id) }
     var aiProviderProfiles: [String: AIProviderProfile] = [:]
     var providerId = "chatgpt", apiKeys = "primary-key", baseUrl = "https://primary.test/v1", model = "primary"
     var maxTokens = 4096, temperature = 0.7
@@ -37,6 +44,7 @@ final class AppSettings {
     // STORAGE
     struct Snapshot: Sendable {
         var provider = Provider(id: "chatgpt")
+        var enabledAIProviderOrder: [String] = []
         var aiProviderProfiles: [String: AIProviderProfile] = [:]
         var apiKeys = "primary-key", baseUrl = "https://primary.test/v1", model = "primary", pollinationsAccessToken = ""
         var maxTokens = 4096, temperature = 0.7
@@ -98,6 +106,40 @@ import Foundation
         check(blank.hasApiKey && blank.hasModel, "Ready backup supports an empty primary")
         blank.aiProviderProfiles["chatgpt"]!.openAIConnections = [connection("disabled", enabled: false)]
         check(!blank.hasApiKey && !blank.hasModel, "Disabled backups cannot satisfy readiness")
+
+        // Editing one provider never changes which one writes research, notes and the direction of motion lyrics.
+        let page = AppSettings()
+        page.openAIConnections = [connection("kept")]
+        var typed = AppSettings.AIProviderProfile.defaults(for: .init(id: "claude"))
+        typed.apiKeys = "typed-key"; typed.baseUrl = " "; typed.maxTokens = 1; typed.temperature = 9
+        page.setAIProviderProfile("claude", typed)
+        check(page.providerId == "chatgpt" && page.apiKeys == "primary-key" && page.model == "primary", "The chosen provider and its fields stay")
+        let stored = page.aiProviderProfiles["claude"]!
+        check(stored.apiKeys == "typed-key" && stored.baseUrl == "https://api.openai.com/v1", "Saved for its provider, an empty address becomes the default")
+        check(stored.maxTokens == 256 && stored.temperature == 2, "Limits are kept")
+        typed.model = "chosen-model"
+        page.setAIProviderProfile("chatgpt", typed)
+        check(page.apiKeys == "typed-key" && page.model == "chosen-model" && page.providerId == "chatgpt", "The chosen provider's own fields follow its page")
+        page.saveAIProviderProfileFromPublished()
+        check(page.openAIConnections.map(\.id) == ["kept"], "Its further connections stay")
+
+        func ready(_ key: String = "key") -> AppSettings.AIProviderProfile {
+            .init(apiKeys: key, baseUrl: "https://ready.test", model: "model", maxTokens: 1000, temperature: 0.3)
+        }
+        var choice = AppSettings.Snapshot()
+        choice.provider = .init(id: "gemini"); choice.apiKeys = ""
+        choice.aiProviderProfiles = ["claude": ready(), "groq": ready(), "openrouter": ready("")]
+        check(choice.forResearch.provider.id == "gemini" && choice.researchSnapshots.isEmpty, "Nobody is ready: the message names the chosen provider")
+        choice.enabledAIProviderOrder = ["openrouter", "deepl", "groq", "claude"]
+        check(choice.researchSnapshots.map(\.provider.id) == ["groq", "claude"], "Ready ones in the order of the list")
+        check(choice.forResearch.provider.id == "groq" && choice.forResearch.apiKeys == "key", "Without a key the first ready provider is asked")
+        choice.apiKeys = "own"
+        check(choice.forResearch.provider.id == "gemini" && choice.researchSnapshots.map(\.provider.id) == ["groq", "claude", "gemini"],
+              "A ready choice is kept, also while it is off in the list")
+        choice.provider = .init(id: "claude")
+        check(choice.forResearch.provider.id == "claude" && choice.researchSnapshots.count == 2, "The chosen provider is listed once")
+        choice.provider = .init(id: "deepl")
+        check(choice.forResearch.provider.id == "groq", "A translator cannot write research")
 
         let runner = Runner()
         var attempts: [String] = []

@@ -60,10 +60,14 @@ check("allowed: !isLandscape" in item, "landscape keeps its own auto-hiding comm
 check("hidden: verticalBarSettingsCovered" in item and "placed: $settingsInVerticalBar" in item, "item state is wired")
 check("showingSettings = true" in item[:item.index(".contentShape")], "the item opens settings")
 covered = declaration(content, "private var verticalBarSettingsCovered: Bool")
-for overlay in ["vinylModeVisible", "showingLyricsMetaMenu", "showingLogs", "model.inAppBrowserURL != nil",
-                "model.tmiPresented", "model.updateDialogPresented", "model.firstLanguagePrompt != nil",
-                "model.researchTokenConsentPresented"]:
+for overlay in ["vinylModeVisible", "motionModeVisible", "showingLogs", "model.inAppBrowserURL != nil"]:
     check(overlay in covered, f"{overlay} covers the vertical-bar item like the page button")
+# Everything else is a sheet, which the system puts above the page and its bars.
+sheets = declaration(content, "private var requestedSheets: [PlayerSheet]")
+for request in ["showingLyricsMetaMenu", "model.tmiPresented", "model.updateDialogPresented", "model.firstLanguagePrompt",
+                "model.researchTokenConsentPresented", "model.lyricsSearchPresented"]:
+    check(request in sheets and request not in covered, f"{request} is a sheet")
+check(content.count(".sheet(item: $sheet") == 1, "one sheet at a time")
 check("lyricsPageVisible" not in covered, "the lyrics page keeps the vertical-bar item")
 
 # The page buttons give way only when the system bar has the item.

@@ -806,13 +806,6 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    func moveAIProvider(_ providerId: String, offset: Int) {
-        guard let index = aiProviderOrder.firstIndex(of: providerId) else { return }
-        let target = index + offset
-        guard aiProviderOrder.indices.contains(target) else { return }
-        aiProviderOrder.move(fromOffsets: IndexSet(integer: index), toOffset: target > index ? target + 1 : target)
-    }
-
     func moveAIProvider(_ providerId: String, relativeTo targetId: String, after: Bool) {
         guard providerId != targetId,
               let sourceIndex = aiProviderOrder.firstIndex(of: providerId),
@@ -849,11 +842,15 @@ final class AppSettings: ObservableObject {
         return true
     }
 
-    func moveLyricsProvider(_ providerId: String, offset: Int) {
-        guard let index = lyricsProviderOrder.firstIndex(of: providerId) else { return }
-        let target = index + offset
-        guard lyricsProviderOrder.indices.contains(target) else { return }
-        lyricsProviderOrder.swapAt(index, target)
+    /// Puts a provider before or after another one; the places of providers that are off do not count.
+    func moveLyricsProvider(_ providerId: String, relativeTo targetId: String, after: Bool) {
+        guard providerId != targetId, lyricsProviderOrder.contains(targetId),
+              let source = lyricsProviderOrder.firstIndex(of: providerId) else { return }
+        var order = lyricsProviderOrder
+        order.remove(at: source)
+        guard let target = order.firstIndex(of: targetId) else { return }
+        order.insert(providerId, at: after ? target + 1 : target)
+        lyricsProviderOrder = order
     }
 
     func languageRule(for sourceLang: String) -> LanguageRule {
@@ -1245,16 +1242,40 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// Saves the connection of one provider. Which provider writes what only one can write (Snapshot.forResearch)
+    /// is a choice of its own (setProvider) and stays what it was.
+    func setAIProviderProfile(_ id: String, _ profile: AIProviderProfile) {
+        let provider = Self.providerById(id)
+        guard provider.id == id else { return }
+        guard id == providerId else {
+            aiProviderProfiles[id] = storedAIProviderProfile(profile, of: provider)
+            return
+        }
+        // The chosen provider's connection also has keys of its own in the preferences.
+        if apiKeys != profile.apiKeys { apiKeys = profile.apiKeys }
+        if baseUrl != profile.baseUrl { baseUrl = profile.baseUrl }
+        if model != profile.model { model = profile.model }
+        if maxTokens != profile.maxTokens { maxTokens = profile.maxTokens }
+        if temperature != profile.temperature { temperature = profile.temperature }
+    }
+
     private func saveAIProviderProfileFromPublished() {
         guard !isBootstrapping, !isSwitchingAIProviderProfile else { return }
         let provider = Self.providerById(providerId)
-        aiProviderProfiles[provider.id] = AIProviderProfile(
+        aiProviderProfiles[provider.id] = storedAIProviderProfile(
+            AIProviderProfile(apiKeys: apiKeys, baseUrl: baseUrl, model: model, maxTokens: maxTokens, temperature: temperature),
+            of: provider
+        )
+    }
+
+    private func storedAIProviderProfile(_ profile: AIProviderProfile, of provider: Provider) -> AIProviderProfile {
+        AIProviderProfile(
             openAIConnections: aiProviderProfiles[provider.id]?.openAIConnections,
-            apiKeys: apiKeys,
-            baseUrl: baseUrl.trimmed.isEmpty ? provider.defaultBaseUrl : baseUrl,
-            model: model,
-            maxTokens: max(256, maxTokens),
-            temperature: min(2, max(0, temperature))
+            apiKeys: profile.apiKeys,
+            baseUrl: profile.baseUrl.trimmed.isEmpty ? provider.defaultBaseUrl : profile.baseUrl,
+            model: profile.model,
+            maxTokens: max(256, profile.maxTokens),
+            temperature: min(2, max(0, profile.temperature))
         )
     }
 
@@ -2148,6 +2169,23 @@ final class AppSettings: ObservableObject {
             copy.maxTokens = profile.maxTokens
             copy.temperature = profile.temperature
             return copy
+        }
+
+        /// Whether this provider can write what only one provider is asked for: research, cultural notes, the direction
+        /// of motion lyrics and the timing of a pronunciation.
+        var canResearch: Bool {
+            !provider.translationOnly && hasApiKey && hasModel
+        }
+
+        /// The providers that can write them now: the ready ones in use, and the chosen one.
+        var researchSnapshots: [Snapshot] {
+            let ready = readyAIProviderSnapshots
+            return !canResearch || ready.contains { $0.provider.id == provider.id } ? ready : ready + [self]
+        }
+
+        /// These settings with the provider that is asked for them: the chosen one, or else the first ready one in use.
+        var forResearch: Snapshot {
+            canResearch ? self : readyAIProviderSnapshots.first ?? self
         }
 
         var openAIConnectionSnapshots: [Snapshot] {

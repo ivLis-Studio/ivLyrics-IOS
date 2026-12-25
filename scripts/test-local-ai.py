@@ -36,10 +36,10 @@ assert re.search(r"if providerId == LocalAI\.providerId \{\s*//[^\n]*\n\s*if isA
     "a disabled Local AI must leave cache keys unchanged"
 languages = re.findall(r'Language\(code: "([^"]+)"', section(settings, "    static let languages: [Language] = [", "    static let typographySlots"))
 assert len(languages) == 22, languages
-content_view = (SRC / "ContentView.swift").read_text(encoding="utf-8")
-provider_card = section(content_view, "    private func aiProviderSettingsCard(", "    private func aiProviderDescription(")
-assert re.search(r'if provider\.isLocal \{\s*//[^\n]*\n\s*Text\(settings\.t\("local_ai\.performance_note"\)\)', provider_card), \
-    "the Local AI card must say that it needs a high-end device"
+provider_page = section((SRC / "SettingsAIProviderPage.swift").read_text(encoding="utf-8"), "struct SettingsAIProviderPage: View {", "    private var pronunciationTest:")
+assert re.search(r'if provider\.isLocal \{\s*SettingsNote\(text: settings\.t\("local_ai\.performance_note"\)\)', provider_page), \
+    "the Local AI page must say that it needs a high-end device"
+assert provider_page.index("local_ai.performance_note") < provider_page.index("SettingsProviderUseGroup("), "before its switch"
 bundle = json.loads((SRC / "Resources/AppI18nStrings.json").read_text(encoding="utf-8"))
 assert sorted(bundle) == sorted(languages), sorted(bundle)
 for code, strings in bundle.items():

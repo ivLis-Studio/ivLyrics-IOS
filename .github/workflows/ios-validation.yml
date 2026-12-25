@@ -6,11 +6,12 @@ on:
   push:
     branches: [main]
     paths:
-      - 'ivLyrics-IOS/SettingsDesign.swift'
-      - 'ivLyrics-IOS/SettingsComponents.swift'
-      - 'ivLyrics-IOS/SettingsPreviews.swift'
-      - 'ivLyrics-IOS/SettingsSupportViews.swift'
-      - 'ivLyrics-IOS/SettingsHomeWordmark.swift'
+      - 'ivLyrics-IOS/Settings*.swift'
+      - 'ivLyrics-IOS/ResearchSheet.swift'
+      - 'ivLyrics-IOS/UpdateSheet.swift'
+      - 'ivLyrics-IOS/ReleaseNotes.swift'
+      - 'ivLyrics-IOS/LyricsSearchView.swift'
+      - '.github/release-notes-template.md'
       - 'ivLyrics-IOS/FontLoader.swift'
       - 'ivLyrics-IOS/Lrclib*.swift'
       - 'ivLyrics-IOS/SyncData*.swift'
@@ -98,6 +99,7 @@ on:
       - 'ivLyrics-IOSUITests/**'
       - 'ivLyrics-IOSUITests/SetupFlowUITests.swift'
       - 'scripts/test-settings-ui.py'
+      - 'scripts/test-settings-logic.py'
       - 'scripts/prepare-ui-simulator.sh'
       - 'scripts/test-settings-navigation.sh'
       - 'scripts/test-setup-flows.py'
@@ -107,11 +109,12 @@ on:
       - '.github/workflows/ios-validation.yml'
   pull_request:
     paths:
-      - 'ivLyrics-IOS/SettingsDesign.swift'
-      - 'ivLyrics-IOS/SettingsComponents.swift'
-      - 'ivLyrics-IOS/SettingsPreviews.swift'
-      - 'ivLyrics-IOS/SettingsSupportViews.swift'
-      - 'ivLyrics-IOS/SettingsHomeWordmark.swift'
+      - 'ivLyrics-IOS/Settings*.swift'
+      - 'ivLyrics-IOS/ResearchSheet.swift'
+      - 'ivLyrics-IOS/UpdateSheet.swift'
+      - 'ivLyrics-IOS/ReleaseNotes.swift'
+      - 'ivLyrics-IOS/LyricsSearchView.swift'
+      - '.github/release-notes-template.md'
       - 'ivLyrics-IOS/FontLoader.swift'
       - 'ivLyrics-IOS/Lrclib*.swift'
       - 'ivLyrics-IOS/SyncData*.swift'
@@ -199,6 +202,7 @@ on:
       - 'ivLyrics-IOSUITests/**'
       - 'ivLyrics-IOSUITests/SetupFlowUITests.swift'
       - 'scripts/test-settings-ui.py'
+      - 'scripts/test-settings-logic.py'
       - 'scripts/prepare-ui-simulator.sh'
       - 'scripts/test-settings-navigation.sh'
       - 'scripts/test-setup-flows.py'
@@ -299,6 +303,7 @@ jobs:
           python3 scripts/test-interlude.py
           python3 scripts/test-motion-lyrics.py
           python3 scripts/test-settings-ui.py
+          python3 scripts/test-settings-logic.py
           python3 scripts/test-setup-flows.py
 
       # The unfiltered test action runs both SettingsLayoutUITests and SetupFlowUITests.

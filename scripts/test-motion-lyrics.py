@@ -7,6 +7,7 @@ checks that the page, its strings and the mode's entry points are in place. No s
 """
 from pathlib import Path
 import json
+import re
 import subprocess
 import tempfile
 
@@ -117,8 +118,12 @@ assert "if landscapeHeld { return .landscape }" in motion
 assert "@UIApplicationDelegateAdaptor(IvLyricsAppDelegate.self)" in content
 
 # Entry points: the lyrics menu (not with Reduce Motion), and only for songs that can play.
-assert 'settings.t("motion.mode")' in menu and "openMotion: motionModeEntry" in content
-assert "accessibilityReduceMotion ? nil : { presentMotionMode() }" in content
+assert re.search(r'if !reduceMotion \{\s*modeTile\(\.motion, title: motion,', menu) and 'motion = settings.t("motion.mode")' in menu
+assert menu.count("modeTile(.motion,") == 1 and "ready: playing && MotionLyricsSong.canPlay(model.lyricsResult))" in menu
+# The mode turns the phone, so the menu's sheet has left before it opens.
+opening = content[content.index("    private func openMode("):content.index("    private var liveLifecycleEnabled")]
+assert re.search(r"case \.motion:\s*pendingMode = \.motion\s*showingLyricsMetaMenu = false", opening)
+assert "case .motion: presentMotionMode()" in opening and ".sheet(item: $sheet, onDismiss: openPendingMode)" in content
 present = content[content.index("    private func presentMotionMode() {"):content.index("    private func updateLandscapeAutoHide")]
 assert present.index("MotionLyricsSong.canPlay(model.lyricsResult)") < present.index("motionModeVisible = true")
 assert 'settings.t("motion.unavailable")' in present

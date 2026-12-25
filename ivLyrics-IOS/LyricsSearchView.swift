@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Lyrics search: ivLyrics without Spotify. A song found by title and artist plays its lyrics
 /// on the app's own timer, so the lyrics page, translation and pronunciation work at once.
@@ -7,81 +8,42 @@ struct LyricsSearchSheet: View {
     @EnvironmentObject private var model: AppViewModel
     @State private var title = ""
     @State private var artist = ""
-    @FocusState private var focusedField: Field?
-
     /// The fields are not focused on appear: on iPad the page stays visible beside the sheet,
     /// and a keyboard raised by the sheet itself kept the two laying each other out.
-    private enum Field { case title, artist }
+    @State private var titleFocused = false
+    @State private var artistFocused = false
 
-    private var palette: SettingsPalette { SettingsTheme.palette(settings.settingsTheme) }
     private var canSearch: Bool { !title.trimmed.isEmpty && !artist.trimmed.isEmpty }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(settings.t("lyrics_search.desc"))
-                        .font(.subheadline)
-                        .foregroundStyle(palette.text2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("lyrics-search.description")
-                    SettingsGroup {
-                        SettingsStackRow(title: settings.t("field.title")) {
-                            TextField(settings.t("field.title"), text: $title)
-                                .textFieldStyle(SettingsTextFieldStyle(palette: palette))
-                                .textInputAutocapitalization(.words)
-                                .autocorrectionDisabled()
-                                .submitLabel(.next)
-                                .focused($focusedField, equals: .title)
-                                .onSubmit { focusedField = .artist }
-                                .accessibilityIdentifier("lyrics-search.title")
-                        }
-                        SettingsStackRow(title: settings.t("field.artist")) {
-                            TextField(settings.t("field.artist"), text: $artist)
-                                .textFieldStyle(SettingsTextFieldStyle(palette: palette))
-                                .textInputAutocapitalization(.words)
-                                .autocorrectionDisabled()
-                                .submitLabel(.search)
-                                .focused($focusedField, equals: .artist)
-                                .onSubmit(search)
-                                .accessibilityIdentifier("lyrics-search.artist")
-                        }
-                    }
-                    Button(action: search) {
-                        SettingsButtonLabel(title: settings.t("lyrics_search.submit"), systemImage: "music.note.list")
-                    }
-                    .buttonStyle(SettingsButtonStyle(tone: .primary, fullWidth: true))
-                    .disabled(!canSearch)
-                    .accessibilityIdentifier("lyrics-search.submit")
-                    SettingsGroup(tone: .muted) {
-                        SettingsNoteRow(text: settings.t("lyrics_search.timer_note"), systemImage: "timer")
-                    }
-                    if model.offersLyricsSearch {
-                        Button { model.connectSpotifyFromLyricsSearch() } label: {
-                            SettingsButtonLabel(title: settings.t("lyrics_search.connect_spotify"), systemImage: "link")
-                        }
-                        .buttonStyle(SettingsButtonStyle(fullWidth: true))
-                        .accessibilityIdentifier("lyrics-search.connect")
-                    }
-                }
-                .frame(maxWidth: 560, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity)
+        SettingsSheet(title: settings.t("lyrics_search.title"), detail: settings.t("lyrics_search.desc"),
+                      detailIdentifier: "lyrics-search.description", closeIdentifier: "lyrics-search.close",
+                      close: .with { model.lyricsSearchPresented = false }) {
+            VStack(alignment: .leading, spacing: 16) {
+                field("field.title", $title, identifier: "lyrics-search.title", submit: .next, focus: $titleFocused) { artistFocused = true }
+                field("field.artist", $artist, identifier: "lyrics-search.artist", submit: .search, focus: $artistFocused, onSubmit: search)
+                Text(settings.t("lyrics_search.timer_note"))
+                    .settingsText(.detail)
+                    .foregroundStyle(SettingsTheme.palette(settings.settingsTheme).text3)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(palette.background.ignoresSafeArea())
-            .navigationTitle(settings.t("lyrics_search.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(settings.t("button.close")) { model.lyricsSearchPresented = false }
-                        .accessibilityIdentifier("lyrics-search.close")
+            .padding(.horizontal, SettingsMetrics.sheetInset)
+            .padding(.top, 4)
+        } buttons: {
+            VStack(spacing: 6) {
+                SettingsSheetButtons(primary: .init(title: settings.t("lyrics_search.submit"), kind: .primary,
+                                                    identifier: "lyrics-search.submit", action: search))
+                    .disabled(!canSearch)
+                if model.offersLyricsSearch {
+                    Button { model.connectSpotifyFromLyricsSearch() } label: {
+                        SettingsButtonLabel(title: settings.t("lyrics_search.connect_spotify"))
+                    }
+                    .buttonStyle(SettingsButtonStyle(kind: .text, fullWidth: true))
+                    .accessibilityIdentifier("lyrics-search.connect")
                 }
             }
         }
-        .environment(\.settingsPalette, palette)
-        .environment(\.colorScheme, palette.colorScheme)
-        .preferredColorScheme(palette.colorScheme)
         .onAppear {
             // Searching again starts from the searched song on screen.
             if let track = model.currentTrack, track.isLocalTimeline {
@@ -91,9 +53,23 @@ struct LyricsSearchSheet: View {
         }
     }
 
+    private func field(_ key: String, _ text: Binding<String>, identifier: String, submit: UIReturnKeyType, focus: Binding<Bool>,
+                       onSubmit: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(settings.t(key))
+                .settingsText(.value)
+                .foregroundStyle(SettingsTheme.palette(settings.settingsTheme).text2)
+                .accessibilityHidden(true)
+            SettingsTextField(title: settings.t(key), text: text, kind: .words, identifier: identifier, submit: submit, focus: focus,
+                              onSubmit: onSubmit)
+        }
+    }
+
     private func search() {
-        guard canSearch else { return }
-        focusedField = nil
+        // The sheet can still be tapped while it slides away.
+        guard canSearch, model.lyricsSearchPresented else { return }
+        titleFocused = false
+        artistFocused = false
         model.searchLyricsWithoutSpotify(title: title, artist: artist)
     }
 }

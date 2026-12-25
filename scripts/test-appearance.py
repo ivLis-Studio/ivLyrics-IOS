@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ivLyrics-IOS"
 settings = (SRC / "AppSettings.swift").read_text()
 view = (SRC / "ContentView.swift").read_text()
+pages = "\n".join(path.read_text() for path in sorted(SRC.glob("Settings*Page*.swift")))
 video = (SRC / "YouTubeBackdropView.swift").read_text()
 
 
@@ -131,7 +132,7 @@ print("Appearance regression: \(count) checks passed")
 
 # Wiring checks complement the executed policies; they do not claim SwiftUI/WKWebView visual QA.
 for name in names:
-    assert name in view
+    assert f"settings.binding(\\.{name})" in pages or f"\\.{name})" in pages, name
 assert view.count("model.handleTitleTap()") == 3
 assert '.environment(\\.originalLyricsVisible, settings.landscapeOriginalLyricsEnabled)' in view
 assert 'if originalLyricsVisible {' in view and 'if useVocalPartSupplements {' in view
@@ -144,7 +145,7 @@ player_background = declaration(view, "struct PlayerBackgroundView: View")
 assert "@Environment(\\.accessibilityReduceMotion) var accessibilityReduceMotion" in player_background
 assert "if accessibilityReduceMotion { background.reduceMotion = true }" in declaration(player_background, "var effectiveBackground:")
 assert "guard !background.reduceMotion else { return false }" in declaration(view, "func backgroundShouldAnimate(")
-assert 'toggleRow("setting.artwork_fixed", descriptionKey: "setting.artwork_fixed_desc"' in view
+assert 'SettingsToggleRow(title: settings.t("setting.artwork_fixed"), isOn: settings.binding(\\.backgroundArtworkFixed)' in pages
 # What the video leaves uncovered is black while it shows; a covering video keeps the old fade.
 section = view[view.index("private struct YouTubeBackdropSection: View"):view.index("private func backgroundShouldAnimate(")]
 assert section.index("if AppearancePolicy.videoLeavesScreenUncovered(") < section.index("Color.black\n                    .opacity(videoVisible ? 1 : 0)") \

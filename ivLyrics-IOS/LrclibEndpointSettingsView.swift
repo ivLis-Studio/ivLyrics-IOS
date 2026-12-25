@@ -1,59 +1,45 @@
 import SwiftUI
 import UIKit
 
+/// An own LRCLIB server for playback. It is saved with the button or the keyboard's return key.
 struct LrclibEndpointSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppViewModel
     @Environment(\.settingsPalette) private var palette
-    @State private var draft = ""
+    /// Stays when another page is opened in between; nil while the saved address is shown.
+    @State private var typed: String?
     @State private var attemptedSave = false
-    @FocusState private var focused: Bool
+    @State private var focused = false
 
+    private var draft: String { typed ?? settings.lrclibCustomEndpoint }
     private var invalid: Bool { LrclibEndpoint.normalized(draft) == nil }
+    private var changed: Bool { draft.trimmed != settings.lrclibCustomEndpoint }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(settings.t("lyrics.lrclib_endpoint.title"))
-                .font(.callout.weight(.medium))
-                .foregroundStyle(palette.text)
-            TextField("https://lrclib.net/api", text: $draft)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($focused)
-                .settingsFieldChrome()
-                .accessibilityLabel(settings.t("lyrics.lrclib_endpoint.title"))
-                .accessibilityHint(settings.t(attemptedSave && invalid ? "lyrics.lrclib_endpoint.invalid" : "lyrics.lrclib_endpoint.description"))
-                .accessibilityIdentifier("settings.lrclib.endpoint")
-                .onSubmit(save)
-            Text(settings.t("lyrics.lrclib_endpoint.description"))
-                .font(.footnote)
-                .foregroundStyle(palette.text3)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(settings.t("lyrics.lrclib_endpoint.scope"))
-                .font(.footnote)
-                .foregroundStyle(palette.text3)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(settings.t("lyrics.lrclib_endpoint.transport"))
-                .font(.footnote)
-                .foregroundStyle(palette.text3)
-                .fixedSize(horizontal: false, vertical: true)
-            if attemptedSave && invalid {
-                Label(settings.t("lyrics.lrclib_endpoint.invalid"), systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.lrclib.endpoint.error")
+        SettingsStackRow(
+            title: settings.t("lyrics.lrclib_endpoint.title"),
+            detail: ["description", "scope", "transport"].map { settings.t("lyrics.lrclib_endpoint.\($0)") }.joined(separator: "\n")
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                SettingsTextField(title: settings.t("lyrics.lrclib_endpoint.title"), prompt: "https://lrclib.net/api",
+                                  text: Binding(get: { draft }, set: { typed = $0 }), kind: .address, identifier: "settings.lrclib.endpoint", invalid: attemptedSave && invalid,
+                                  focus: $focused, onSubmit: save)
+                if attemptedSave && invalid {
+                    Text(settings.t("lyrics.lrclib_endpoint.invalid"))
+                        .settingsText(.detail)
+                        .foregroundStyle(palette.danger)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings.lrclib.endpoint.error")
+                }
+                if changed {
+                    Button(action: save) { SettingsButtonLabel(title: settings.t("lyrics.lrclib_endpoint.save")) }
+                        .buttonStyle(SettingsButtonStyle(kind: .primary, fullWidth: true))
+                        .accessibilityIdentifier("settings.lrclib.endpoint.save")
+                }
             }
-            Button(action: save) {
-                SettingsButtonLabel(title: settings.t("lyrics.lrclib_endpoint.save"), systemImage: "checkmark")
-            }
-            .buttonStyle(SettingsButtonStyle())
-            .accessibilityIdentifier("settings.lrclib.endpoint.save")
         }
-        .onAppear { draft = settings.lrclibCustomEndpoint }
-        .onChange(of: settings.lrclibCustomEndpoint) { _, value in draft = value }
+        .onChange(of: settings.lrclibCustomEndpoint) { _, _ in typed = nil }
     }
 
     private func save() {
@@ -63,8 +49,10 @@ struct LrclibEndpointSettingsView: View {
             UIAccessibility.post(notification: .announcement, argument: settings.t("lyrics.lrclib_endpoint.invalid"))
             return
         }
-        draft = settings.lrclibCustomEndpoint
+        attemptedSave = false
+        typed = nil
         focused = false
-        model.showSavedToast(settings.t("toast.settings_saved"))
+        // The button that is now gone says it on the screen.
+        UIAccessibility.post(notification: .announcement, argument: settings.t("toast.settings_saved"))
     }
 }

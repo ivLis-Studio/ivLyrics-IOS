@@ -29,7 +29,8 @@ assert "videoURL" not in share and "videoURL" not in declaration(model, "    var
 for marker in ["func selectTrackVideo(", "func setVideoOffsetMs(", "private func loadYouTubeIfNeeded("]:
     assert "shareCurrentVideoTiming" not in declaration(model, marker)
 assert view.count("await model.shareCurrentVideoTiming()") == 1
-assert '.accessibilityIdentifier("lyrics.menu.video.share")' in declaration(view, "private var videoTab:")
+video_tab = declaration(view, "private struct TrackVideoTab: View")
+assert 'identifier: "lyrics.menu.video.share"' in video_tab and "model.currentVideoTimingSubmission == nil)" in video_tab
 assert "youtubePlayerReadiness.permitsSharing(for: identity)" in declaration(model, "    var currentVideoTimingSubmission:")
 bridge = (SRC / "YouTubeBackdropView.swift").read_text()
 for token in ['body["videoId"] == identity.videoID', 'body["sessionId"] == identity.sessionID.uuidString',

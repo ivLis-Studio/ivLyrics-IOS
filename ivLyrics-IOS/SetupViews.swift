@@ -44,8 +44,8 @@ struct InitialSetupView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var welcomeVisible = false
     @State private var languagePicker = false
-    @State private var setupHelp = false
     @State private var metadataCheck = false
+    @State private var forward = true
 
     private var palette: SettingsPalette { SettingsTheme.palette(settings.settingsTheme) }
     private var phase: Int { min(2, max(0, model.onboardingStep)) }
@@ -58,43 +58,43 @@ struct InitialSetupView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    progress.id("setup.top")
-                    VStack(alignment: .leading, spacing: 8) {
-                        title
-                            .font(.largeTitle.weight(.bold))
-                            .foregroundStyle(palette.text)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(settings.t("onboarding.\(phaseKey).desc"))
-                            .font(.subheadline)
-                            .foregroundStyle(palette.text2)
-                            .accessibilityIdentifier("onboarding.description")
+        VStack(spacing: 0) {
+            progress
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        // The actions stand at the bottom while there is room and scroll with a taller form.
+                        VStack(alignment: .leading, spacing: 0) {
+                            step
+                                .id(phase)
+                                .transition(reduceMotion ? .opacity : .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(x: forward ? 28 : -28)), removal: .identity))
+                            Spacer(minLength: 28)
+                            navigation
+                        }
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: phase)
+                        .animation(SettingsMotion.change(reduceMotion), value: metadataCheck)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 28)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: 560, minHeight: geometry.size.height, alignment: .top)
+                        .frame(maxWidth: .infinity)
+                        .id("setup.top")
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    phaseContent
-                    navigation.id(phase)
-                }
-                .frame(maxWidth: 560, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("onboarding.scroll")
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: phase) { _, _ in
-                if phase != 0 { stopWelcome() }
-                endEditing()
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                    proxy.scrollTo("setup.top", anchor: .top)
+                    .accessibilityIdentifier("onboarding.scroll")
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: phase) { old, new in
+                        forward = new > old
+                        if phase != 0 { stopWelcome() }
+                        endEditing()
+                        proxy.scrollTo("setup.top", anchor: .top)
+                    }
                 }
             }
         }
         .background(palette.background.ignoresSafeArea())
-        .environment(\.settingsPalette, palette)
-        .environment(\.colorScheme, palette.colorScheme)
-        .preferredColorScheme(palette.colorScheme)
+        .settingsSurface(settings)
         .interactiveDismissDisabled(!model.initialSetupComplete || model.spotifyCredentialsValidationInFlight)
         .onAppear { welcomeVisible = true }
         .onDisappear {
@@ -114,20 +114,80 @@ struct InitialSetupView: View {
                 model.setupWelcomeGreeting.advance(uiLanguage: settings.uiLang)
             }
         }
-        .sheet(isPresented: $languagePicker) {
-            SettingsOptionSheet(
+        .settingsSheet(isPresented: $languagePicker) {
+            SettingsChoiceSheet(
                 title: settings.t("setting.ui_language"),
-                options: AppI18n.uiLanguages.map { SettingsChoice(value: $0.code, title: $0.nativeName) },
-                selection: settings.uiLang,
-                searchPrompt: settings.t("settings.search"), closeLabel: settings.t("button.close"),
-                emptyText: settings.t("settings.no_results")
+                options: SettingsLanguage.all(settings),
+                selection: settings.uiLang
             ) { value in
                 model.setupWelcomeGreeting.stop(uiLanguage: value)
                 settings.uiLang = value
                 model.uiLanguageChanged()
             }
-            .environment(\.settingsPalette, palette)
         }
+    }
+
+    // MARK: Progress
+
+    private var progress: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                if phase > 0 {
+                    SettingsIconButton(systemImage: "chevron.backward", label: settings.t("button.previous")) { model.retreatOnboarding() }
+                        .accessibilityIdentifier("onboarding.back")
+                        // The arrow, not its touch target, stands in line with the text below.
+                        .padding(.leading, -14)
+                } else {
+                    SettingsHomeWordmark(size: 20)
+                }
+                Spacer(minLength: 12)
+                Text(settings.tf("onboarding.step_format", phase + 1, 3))
+                    .settingsText(.value)
+                    .monospacedDigit()
+                    .foregroundStyle(palette.text3)
+                    .accessibilityIdentifier("onboarding.progress")
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(minHeight: 44)
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { index in
+                    Capsule()
+                        .fill(index <= phase ? palette.ink : palette.surface4)
+                        .frame(height: 4)
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: phase)
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .frame(maxWidth: 560)
+    }
+
+    // MARK: Steps
+
+    private var step: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 12) {
+                title
+                    .settingsText(.pageTitle)
+                    .foregroundStyle(palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                SettingsWords(settings.t("onboarding.\(phaseKey).desc"))
+                    .settingsText(.value)
+                    .foregroundStyle(palette.text2)
+                    .lineSpacing(4)
+                    .accessibilityIdentifier("onboarding.description")
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            switch phase {
+            case 0: display
+            case 1: connection
+            default: credentials
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -149,164 +209,102 @@ struct InitialSetupView: View {
                        value: model.setupWelcomeGreeting.language(uiLanguage: settings.uiLang))
             .allowsHitTesting(false)
         } else {
-            Text(settings.t("onboarding.\(phaseKey).title"))
+            SettingsWords(settings.t("onboarding.\(phaseKey).title"))
                 .accessibilityIdentifier("onboarding.title")
         }
     }
 
-    private func stopWelcome() {
-        model.setupWelcomeGreeting.stop(uiLanguage: settings.uiLang)
-    }
-
-    private var progress: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("ivLyrics").font(.subheadline.weight(.semibold)).foregroundStyle(palette.text2)
-                Spacer(minLength: 0)
-                Text(settings.tf("onboarding.step_format", phase + 1, 3))
-                    .font(.footnote.monospacedDigit()).foregroundStyle(palette.text3)
-                    .accessibilityIdentifier("onboarding.progress")
+    private var display: some View {
+        SettingsGroup {
+            SettingsValueRow(title: settings.t("setting.ui_language"),
+                             value: AppI18n.uiLanguages.first { $0.code == settings.uiLang }?.nativeName ?? settings.uiLang,
+                             identifier: "onboarding.language") {
+                stopWelcome()
+                languagePicker = true
             }
-            HStack(spacing: 6) {
-                ForEach(0..<3, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(index <= phase ? palette.ink : palette.surface4)
-                        .frame(height: 3)
-                }
-            }
-            .accessibilityHidden(true)
+            SettingsSegmentedRow(
+                title: settings.t("settings.theme"),
+                options: [SettingsTheme.light, SettingsTheme.dark].map { SettingsChoice(value: $0, title: settings.t("settings.theme.\($0)")) },
+                selection: Binding(get: { SettingsTheme.normalized(settings.settingsTheme) }, set: { settings.settingsTheme = $0 }),
+                identifier: "onboarding.theme"
+            )
         }
     }
 
-    @ViewBuilder
-    private var phaseContent: some View {
-        switch phase {
-        case 0:
-            SettingsGroup {
-                SettingsStackRow(title: settings.t("setting.ui_language")) {
-                    SettingsPickerButton(title: settings.t("setting.ui_language"),
-                                         value: AppI18n.uiLanguages.first { $0.code == settings.uiLang }?.nativeName ?? settings.uiLang) {
-                        stopWelcome()
-                        languagePicker = true
-                    }
-                    .accessibilityIdentifier("onboarding.language")
-                }
-                SettingsStackRow(title: settings.t("settings.theme")) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { themeOption("dark"); themeOption("light") }
-                        VStack(spacing: 8) { themeOption("dark"); themeOption("light") }
-                    }
-                }
-            }
-        case 1:
-            SettingsGroup {
-                SettingsSubhead(title: settings.t("spotify.source.app_remote"))
-                SettingsNoteRow(text: settings.t("onboarding.connection.standard"), systemImage: "music.note")
-                SettingsToggleRow(title: settings.t("setting.spotify_web_api"),
-                                  isOn: Binding(get: { settings.spotifyWebAPIEnabled }, set: { model.setSpotifyWebAPIEnabled($0) }),
-                                  identifier: "onboarding.web-api")
-                SettingsNoteRow(text: settings.t("onboarding.connection.web_api"), systemImage: nil)
-            }
-        default:
-            credentials
-        }
-    }
-
-    private func themeOption(_ theme: String) -> some View {
-        Button { settings.settingsTheme = theme } label: {
-            HStack(spacing: 8) {
-                Image(systemName: theme == "dark" ? "moon" : "sun.max").accessibilityHidden(true)
-                Text(settings.t("settings.theme.\(theme)"))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: settings.settingsTheme == theme ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(settings.settingsTheme == theme ? palette.accentText : palette.text3)
+    private var connection: some View {
+        SettingsGroup {
+            HStack(spacing: 14) {
+                SettingsRowText(title: settings.t("spotify.source.app_remote"), detail: settings.t("onboarding.connection.standard"))
+                Image(systemName: "checkmark")
+                    .font(.system(.callout, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
                     .accessibilityHidden(true)
             }
+            .settingsRowSurface()
+            .accessibilityElement(children: .combine)
+            SettingsToggleRow(title: settings.t("setting.spotify_web_api"), detail: settings.t("onboarding.connection.web_api"),
+                              isOn: Binding(get: { settings.spotifyWebAPIEnabled }, set: { model.setSpotifyWebAPIEnabled($0) }),
+                              identifier: "onboarding.web-api")
         }
-        .buttonStyle(SettingsButtonStyle(fullWidth: true))
-        .accessibilityAddTraits(settings.settingsTheme == theme ? [.isSelected] : [])
-        .accessibilityIdentifier("onboarding.theme.\(theme)")
     }
 
     private var credentials: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             SettingsGroup {
+                SpotifyGuideRow(identifier: "onboarding.help")
                 SettingsStackRow(title: settings.t("field.spotify_client_id")) {
-                    SetupCredentialInput(title: settings.t("field.spotify_client_id"), text: $settings.spotifyClientId,
-                                         identifier: "onboarding.client-id")
+                    SettingsTextField(title: settings.t("field.spotify_client_id"), text: settings.binding(\.spotifyClientId), kind: .address,
+                                      identifier: "onboarding.client-id")
                 }
-                SettingsStackRow(title: "") {
-                    Button { metadataCheck.toggle() } label: {
-                        SettingsButtonLabel(title: settings.t("onboarding.metadata_optional"),
-                                            systemImage: metadataCheck ? "chevron.up" : "chevron.down")
-                    }
-                    .buttonStyle(SettingsButtonStyle(fullWidth: true))
-                    .accessibilityValue(settings.t(metadataCheck ? "label.on" : "label.off"))
-                    .accessibilityIdentifier("onboarding.metadata")
-                }
+                SettingsToggleRow(title: settings.t("onboarding.metadata_optional"), isOn: $metadataCheck, identifier: "onboarding.metadata")
                 if metadataCheck {
-                    SettingsStackRow(title: settings.t("field.spotify_client_secret"),
-                                     description: settings.t("field.spotify_client_secret_role")) {
-                        SetupCredentialInput(title: settings.t("field.spotify_client_secret"), text: $settings.spotifyClientSecret,
-                                             identifier: "onboarding.client-secret", secure: true)
+                    SettingsStackRow(title: settings.t("field.spotify_client_secret"), detail: settings.t("field.spotify_client_secret_role")) {
+                        SettingsTextField(title: settings.t("field.spotify_client_secret"), text: settings.binding(\.spotifyClientSecret), kind: .secret,
+                                          identifier: "onboarding.client-secret")
                     }
+                    .transition(.opacity)
                 }
             }
             .disabled(model.spotifyCredentialsValidationInFlight)
             if !model.spotifyValidationStatus.trimmed.isEmpty {
-                SettingsStatusLine(text: model.spotifyValidationStatus,
-                                   dot: model.spotifyCredentialsValidationFailed ? palette.danger : nil,
-                                   busy: model.spotifyCredentialsValidationInFlight)
-                    .accessibilityIdentifier("onboarding.status")
+                SettingsGroup {
+                    SettingsStatusRow(text: model.spotifyValidationStatus, tone: model.spotifyCredentialsValidationFailed ? .danger : .plain,
+                                      busy: model.spotifyCredentialsValidationInFlight, identifier: "onboarding.status")
+                }
             }
-            Button { setupHelp.toggle() } label: {
-                SettingsButtonLabel(title: settings.t("spotify.setup.instructions"),
-                                    systemImage: setupHelp ? "chevron.up" : "chevron.down")
-            }
-            .buttonStyle(SettingsButtonStyle(fullWidth: true))
-            .accessibilityValue(settings.t(setupHelp ? "label.on" : "label.off"))
-            .accessibilityIdentifier("onboarding.help")
-            if setupHelp { SpotifySetupInstructionsPanel() }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
+    // MARK: Actions
+
     private var navigation: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             Button {
                 endEditing()
                 if phase < 2 { model.advanceOnboarding() } else { model.finishInitialSetup(validateMetadata: metadataCheck) }
             } label: {
-                SettingsButtonLabel(title: nextTitle, busy: model.spotifyCredentialsValidationInFlight)
+                SettingsButtonLabel(title: nextTitle, busy: model.spotifyCredentialsValidationInFlight).frame(minHeight: 34)
             }
-            .buttonStyle(SettingsButtonStyle(tone: .primary, fullWidth: true))
+            .buttonStyle(SettingsButtonStyle(kind: .primary, fullWidth: true))
             .disabled(phase == 2 && (!model.initialSetupComplete || model.spotifyCredentialsValidationInFlight))
             .accessibilityIdentifier("onboarding.next")
-            if phase > 0 {
-                Button { model.retreatOnboarding() } label: {
-                    SettingsButtonLabel(title: settings.t("button.previous"))
-                }
-                .buttonStyle(SettingsButtonStyle(fullWidth: true))
-                .accessibilityIdentifier("onboarding.back")
-            }
             // Spotify is optional: every step can leave setup for lyrics search.
             Button {
                 endEditing()
                 model.continueWithoutSpotify()
             } label: {
-                SettingsButtonLabel(title: settings.t("onboarding.without_spotify"), systemImage: "magnifyingglass")
+                SettingsButtonLabel(title: settings.t("onboarding.without_spotify"))
             }
-            .buttonStyle(SettingsButtonStyle(fullWidth: true))
+            .buttonStyle(SettingsButtonStyle(kind: .text, fullWidth: true))
             .disabled(model.spotifyCredentialsValidationInFlight)
             .accessibilityHint(settings.t("onboarding.without_spotify_desc"))
             .accessibilityIdentifier("onboarding.without-spotify")
-            Text(settings.t("onboarding.without_spotify_desc"))
-                .font(.footnote)
+            SettingsWords(settings.t("onboarding.without_spotify_desc"))
+                .settingsText(.detail)
                 .foregroundStyle(palette.text3)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .lineSpacing(2)
                 .multilineTextAlignment(.center)
-                .padding(.top, 2)
+                .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -318,121 +316,24 @@ struct InitialSetupView: View {
         return settings.t(model.spotifyCredentialsValidationFailed ? "onboarding.retry" : "button.save_start")
     }
 
+    private func stopWelcome() {
+        model.setupWelcomeGreeting.stop(uiLanguage: settings.uiLang)
+    }
+
     private func endEditing() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 
-/// UIKit owns the whole 48pt input (including its AX frame), rather than a 22pt
-/// SwiftUI text line inside decorative padding. Uses the settings field chrome.
-private struct SetupCredentialInput: View {
-    @EnvironmentObject private var settings: AppSettings
-    @Environment(\.settingsPalette) private var palette
-    let title: String
-    @Binding var text: String
-    let identifier: String
-    var secure = false
-    @State private var revealed = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            SetupNativeCredentialField(title: title, text: $text, identifier: identifier, secure: secure && !revealed)
-                .frame(maxWidth: .infinity)
-            if secure {
-                SettingsIconButton(systemImage: revealed ? "eye.slash" : "eye",
-                                   label: settings.t(revealed ? "settings.secret.hide" : "settings.secret.show")) {
-                    revealed.toggle()
-                }
-            }
-        }
-        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(palette.line2))
-    }
-}
-
-private struct SetupNativeCredentialField: UIViewRepresentable {
-    @Environment(\.settingsPalette) private var palette
-    @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.isEnabled) private var isEnabled
-    let title: String
-    @Binding var text: String
-    let identifier: String
-    let secure: Bool
-
-    final class Field: UITextField {
-        override func textRect(forBounds bounds: CGRect) -> CGRect { bounds.insetBy(dx: 12, dy: 0) }
-        override func editingRect(forBounds bounds: CGRect) -> CGRect { textRect(forBounds: bounds) }
-    }
-
-    func makeUIView(context: Context) -> Field {
-        let field = Field()
-        field.borderStyle = .none
-        field.autocapitalizationType = .none
-        field.autocorrectionType = .no
-        field.keyboardType = .asciiCapable
-        field.returnKeyType = .done
-        field.adjustsFontForContentSizeCategory = true
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.delegate = context.coordinator
-        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-        return field
-    }
-
-    func updateUIView(_ field: Field, context: Context) {
-        context.coordinator.parent = self
-        if field.text != text { field.text = text }
-        if field.isSecureTextEntry != secure { field.isSecureTextEntry = secure }
-        field.accessibilityIdentifier = identifier
-        field.accessibilityLabel = title
-        field.attributedPlaceholder = NSAttributedString(string: title, attributes: [.foregroundColor: UIColor(palette.text3)])
-        field.font = font
-        field.textColor = UIColor(palette.text)
-        field.tintColor = UIColor(palette.accent)
-        field.keyboardAppearance = palette.isDark ? .dark : .light
-        field.isEnabled = isEnabled
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 200, height: max(48, font.lineHeight + 20))
-    }
-
-    private var font: UIFont {
-        let categories: [DynamicTypeSize: UIContentSizeCategory] = [
-            .xSmall: .extraSmall, .small: .small, .medium: .medium, .large: .large,
-            .xLarge: .extraLarge, .xxLarge: .extraExtraLarge, .xxxLarge: .extraExtraExtraLarge,
-            .accessibility1: .accessibilityMedium, .accessibility2: .accessibilityLarge,
-            .accessibility3: .accessibilityExtraLarge, .accessibility4: .accessibilityExtraExtraLarge,
-            .accessibility5: .accessibilityExtraExtraExtraLarge,
-        ]
-        return UIFont.preferredFont(forTextStyle: .body,
-                                    compatibleWith: UITraitCollection(preferredContentSizeCategory: categories[textSize] ?? .large))
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    final class Coordinator: NSObject, UITextFieldDelegate {
-        var parent: SetupNativeCredentialField
-        init(_ parent: SetupNativeCredentialField) { self.parent = parent }
-        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
-        func textFieldShouldReturn(_ field: UITextField) -> Bool {
-            field.resignFirstResponder()
-            return true
-        }
-    }
-}
-
-/// Content-sized in portrait, scrollable within the safe area at AX sizes and in landscape.
+/// Asked once per language: what to show for songs in it. It closes only with a choice or "not now".
 struct FirstLanguagePromptSheetView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let prompt: FirstLanguagePrompt
     @State private var translationEnabled = false
     @State private var pronunciationEnabled = false
     @State private var loadedRule = false
-    @State private var contentHeight: CGFloat = 0
 
-    private var palette: SettingsPalette { SettingsTheme.palette(settings.settingsTheme) }
     private var providerHintKeys: [String] {
         let snapshot = settings.snapshot
         var hints: [String] = []
@@ -447,34 +348,24 @@ struct FirstLanguagePromptSheetView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color.black.opacity(0.56).ignoresSafeArea()
-                let availableHeight = max(0, geometry.size.height - 32)
-                ScrollView {
-                    panel.background {
-                        GeometryReader { content in
-                            Color.clear.preference(key: FirstLanguageContentHeight.self, value: content.size.height)
-                        }
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .accessibilityIdentifier("first-language.scroll")
-                .frame(width: min(360, max(0, geometry.size.width - 32)),
-                       height: min(contentHeight > 0 ? contentHeight : availableHeight, availableHeight))
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.line2))
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onPreferenceChange(FirstLanguageContentHeight.self) { contentHeight = $0 }
+        SettingsSheet(title: settings.tf("first_language.title_format", prompt.languageName), detail: settings.t("first_language.message"),
+                      closeLabel: settings.t("first_language.not_now"), closeIdentifier: "first-language.not-now",
+                      close: .with { model.dismissFirstLanguagePrompt(prompt: prompt) }) {
+            toggle("first_language.translation", $translationEnabled, identifier: "first-language.translation")
+            toggle("first_language.pronunciation", $pronunciationEnabled, identifier: "first-language.pronunciation")
+            if !providerHintKeys.isEmpty {
+                SettingsNote(text: providerHintKeys.map { settings.t($0) }.joined(separator: "\n"))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("first-language.provider-hint")
             }
+        } buttons: {
+            SettingsSheetButtons(primary: .init(
+                title: settings.t(translationEnabled || pronunciationEnabled ? "first_language.apply" : "first_language.original"),
+                kind: .primary, identifier: "first-language.apply"
+            ) { model.applyFirstLanguagePromptChoice(choice, prompt: prompt) })
         }
-        .environment(\.settingsPalette, palette)
-        .preferredColorScheme(palette.colorScheme)
-        .accessibilityElement(children: .contain)
-        .environment(\.colorScheme, palette.colorScheme)
-        .accessibilityAddTraits(.isModal)
+        .interactiveDismissDisabled()
         .accessibilityAction(.escape) { model.dismissFirstLanguagePrompt(prompt: prompt) }
         .onAppear {
             guard !loadedRule else { return }
@@ -485,48 +376,14 @@ struct FirstLanguagePromptSheetView: View {
         }
     }
 
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(settings.tf("first_language.title_format", prompt.languageName))
-                    .font(.headline)
-                    .foregroundStyle(palette.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("first-language.title")
-                SettingsIconButton(systemImage: "xmark", label: settings.t("first_language.not_now")) {
-                    model.dismissFirstLanguagePrompt(prompt: prompt)
-                }
-                .accessibilityIdentifier("first-language.not-now")
-            }
-            Text(settings.t("first_language.message"))
-                .font(.footnote)
-                .foregroundStyle(palette.text2)
-            SettingsGroup {
-                SettingsToggleRow(title: settings.t("first_language.translation"), isOn: $translationEnabled,
-                                  identifier: "first-language.translation")
-                SettingsToggleRow(title: settings.t("first_language.pronunciation"), isOn: $pronunciationEnabled,
-                                  identifier: "first-language.pronunciation")
-            }
-            if !providerHintKeys.isEmpty {
-                Text(providerHintKeys.map { settings.t($0) }.joined(separator: "\n"))
-                    .font(.footnote)
-                    .foregroundStyle(palette.text2)
-                    .accessibilityIdentifier("first-language.provider-hint")
-            }
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                    model.applyFirstLanguagePromptChoice(choice, prompt: prompt)
-                }
-            } label: {
-                SettingsButtonLabel(title: settings.t(translationEnabled || pronunciationEnabled ? "first_language.apply" : "first_language.original"))
-            }
-            .buttonStyle(SettingsButtonStyle(tone: .primary, fullWidth: true))
-            .accessibilityIdentifier("first-language.apply")
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(20)
-        .debugSettingsHitArea("first-language.panel")
+    private func toggle(_ key: String, _ isOn: Binding<Bool>, identifier: String) -> some View {
+        Toggle(isOn: isOn) { SettingsRowText(title: settings.t(key)) }
+            .toggleStyle(SettingsSwitchStyle())
+            .padding(.horizontal, SettingsMetrics.sheetInset)
+            .padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .accessibilityIdentifier(identifier)
+            .debugSettingsHitArea(identifier)
     }
 
     private var choice: FirstLanguagePromptChoice {
@@ -537,9 +394,4 @@ struct FirstLanguagePromptSheetView: View {
         case (false, false): return .original
         }
     }
-}
-
-private struct FirstLanguageContentHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

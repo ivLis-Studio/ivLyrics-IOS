@@ -11,6 +11,7 @@ vinyl = (SRC / "VinylPlayerModeView.swift").read_text()
 settings = (SRC / "AppSettings.swift").read_text()
 model = (SRC / "AppViewModel.swift").read_text()
 view = (SRC / "ContentView.swift").read_text()
+pages = "\n".join(path.read_text() for path in sorted(SRC.glob("Settings*Page*.swift")))
 
 
 def decl(source, prefix):
@@ -36,7 +37,7 @@ code += decl(settings, "func exportCloudSettings()") + "\n"
 code += "init(defaults: UserDefaults) { self.defaults = defaults\n"
 for name in names:
     code += next(line for line in settings.splitlines() if line.strip().startswith(f"{name} = ") and "defaults." in line) + "\n"
-    assert f"{name} = loaded.{name}" in settings and name in view
+    assert f"{name} = loaded.{name}" in settings and f"\\.{name}" in pages, name
 code += "isBootstrapping = false\n}\n}\n"
 code += "struct SpinProbe { var spinBaseDegrees = 0.0; var spinOrigin = Date(timeIntervalSince1970: 0); var spinning = true; var spinSpeedPercent = 100\n"
 code += decl(vinyl, "private func spinDegrees(at") + "\n"
@@ -147,20 +148,20 @@ assert '.environment(\\.layoutDirection, .leftToRight)' in scene
 # remain independent. The native UI test exercises the real importCloudSettings.
 assert 'cornerRadius: 24, onTap: presentVinylModeFromArtwork)' in view
 assert 'onOpenVinyl: presentVinylModeFromArtwork' in view
-assert 'openVinyl: presentVinylMode' in view
 assert 'vinylCoverTapEnabled' not in decl(view, 'private func presentVinylMode()')
 gestures = decl(view, 'private struct ArtworkSwipeActionsModifier:')
 assert 'model.showTmiForCurrentTrack(bypassCache: false)' in gestures
 assert '.accessibilityHint(onTap == nil || !settings.vinylCoverTapEnabled' in gestures
 assert 'vinylCoverTapEnabled' not in vinyl
-assert view.count('entry("vinyl.settings.cover_tap", .player, section: vinyl,') == 1
-assert view.count('toggleRow("vinyl.settings.cover_tap",') == 1
+assert (SRC / "SettingsSearch.swift").read_text().count('toggle("vinyl.settings.cover_tap", .player,') == 1
+assert pages.count('toggle("vinyl.settings.cover_tap", \\.vinylCoverTapEnabled)') == 1
 strings = json.loads((SRC / 'Resources/AppI18nStrings.json').read_text())
 assert len(strings) == 22
 for locale, values in strings.items():
     assert values['vinyl.settings.cover_tap'].strip() and values['vinyl.settings.cover_tap_desc'].strip(), locale
 menu = (SRC / 'LyricsMetaMenuView.swift').read_text()
-assert 'Button { openVinyl(); dismiss() }' in menu and '.accessibilityIdentifier("lyrics.menu.vinyl")' in menu
+assert menu.count("modeTile(.vinyl,") == 1 and '.accessibilityIdentifier("lyrics.menu.\\(mode == .pictureInPicture ? "pip" : mode.rawValue)")' in menu
+assert "case .vinyl:\n            presentVinylMode()" in decl(view, "private func openMode(")
 with tempfile.TemporaryDirectory(prefix="ivlyrics-vinyl-") as temp:
     path = Path(temp)
     (path / "main.swift").write_text(code + checks)

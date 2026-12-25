@@ -14,7 +14,12 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ivLyrics-IOS"
 model = (SRC / "AppViewModel.swift").read_text()
-controls = (SRC / "SettingsDesign.swift").read_text()
+design = (SRC / "SettingsDesign.swift").read_text()
+components = (SRC / "SettingsComponents.swift").read_text()
+fields = (SRC / "SettingsFields.swift").read_text()
+sheets = (SRC / "SettingsSheets.swift").read_text()
+frame = (SRC / "SettingsPage.swift").read_text()
+root = (SRC / "SettingsView.swift").read_text()
 content = (SRC / "ContentView.swift").read_text()
 popup = (SRC / "LyricsMetaMenuView.swift").read_text()
 harness = (SRC / "DebugSettingsUIHarness.swift").read_text()
@@ -50,15 +55,24 @@ release_extension = harness.split("#if !DEBUG", 1)[1]
 assert "{ self }" in release_extension and "DebugSettingsUIHarness" not in release_extension
 assert ui_tests.startswith("#if DEBUG\n") and ui_tests.rstrip().endswith("#endif")
 # A single inferred switch payload previously retained the size of every settings category.
-# Keep the erasure inside each branch; wrapping the entire ViewBuilder is too late.
-menu_content = declaration(content, "private func menuSections(")
-assert "-> AnyView" in menu_content
-assert menu_content.count("return AnyView(") == 8
-assert menu_content.count("AnyView(SettingsPageContent {") == 8
-components = (SRC / "SettingsComponents.swift").read_text()
-page_boundary = declaration(components, "struct SettingsPageContent<")
-assert "var content: () -> Content" in page_boundary and "var body: some View { content() }" in page_boundary
-assert "MemoryLayout<Content>.size" in declaration(content, "static var debugMenuContentSize:")
+# Only the route travels through the navigation; the page is built in the destination's own body.
+assert ".navigationDestination(for: SettingsRoute.self) { SettingsDestination(route: $0) }" in root
+destination = declaration(root, "struct SettingsDestination:")
+assert re.findall(r"^    (?:@\w+(?:\([^)]*\))? )?(?:private )?(?:let|var) (\w+)", destination, re.MULTILINE) == ["route", "body"]
+assert "MemoryLayout<SettingsDestination>.size" in declaration(root, "static var debugMenuContentSize:")
+menus = re.findall(r"^    case (\w+)", declaration(frame, "enum SettingsMenu:"), re.MULTILINE)
+menu_page = declaration(root, "private struct SettingsMenuPage:")
+assert len(menus) == 9 and re.findall(r"case \.(\w+): Settings\w+Page\(\)", menu_page) == menus
+# Containers keep the builder of their rows. Held by value, a page was many kilobytes that every
+# builder copied on the main thread's stack.
+for source, container in [(components, "struct SettingsGroup<"), (components, "struct SettingsSection<"),
+                          (components, "struct SettingsStackRow<"), (frame, "struct SettingsPage<"), (sheets, "struct SettingsSheet<")]:
+    boundary = declaration(source, container)
+    assert re.search(r"private let (content|control): \(\) -> (Content|Control)", boundary), container
+# Every page of the settings home is reachable, the current song from its own row.
+groups = frame[frame.index("static let homeGroups"):]
+assert sorted(re.findall(r"\.(\w+)", groups[:groups.index("\n    ]\n")])) == sorted(set(menus) - {"currentTrack"})
+assert "homeRow(.currentTrack," in root
 assert "testEverySettingsCategoryOpensFromHomeAndReturns" in ui_tests
 assert '"ui.harness.navigation-content-bytes"' in harness and "64," in ui_tests
 navigation_check = (ROOT / "scripts/test-settings-navigation.sh").read_text()
@@ -69,14 +83,17 @@ for workflow in ["ios-validation.yml", "ios-unsigned-release.yml"]:
     assert 'bash scripts/test-settings-navigation.sh' in (ROOT / ".github/workflows" / workflow).read_text()
 
 # Execute the production font factory; source checks alone cannot detect fallback.
-home = declaration(content, "private var homePage:")
-assert home.index("SettingsHomeWordmark()") < home.index("searchBox")
-assert '.navigationTitle("")' in home and '.navigationBarTitleDisplayMode(.inline)' in home
-assert '.navigationTitle(settings.t(menu.titleKey))' in declaration(content, "private func menuPage(")
+home = declaration(root, "private struct SettingsHomePage:")
+assert home.index("SettingsHomeWordmark()") < home.index("SettingsSearchBox(")
+assert '.navigationTitle(settings.t("settings.title"))' in home and '.navigationBarTitleDisplayMode(.inline)' in home
+# The bar repeats a title only once the one on the page has scrolled away.
+assert ".opacity(titlePassed ? 1 : 0)" in home and ".opacity(pinned || titlePassed ? 1 : 0)" in frame
+page = declaration(frame, "struct SettingsPage<")
+assert ".navigationTitle(title)" in page and ".navigationBarTitleDisplayMode(.inline)" in page
 wordmark = (SRC / "SettingsHomeWordmark.swift").read_text()
 for token in ['weight: 800', 'weight: 250', '.minimumScaleFactor(0.5)',
               '.accessibilityLabel(Text(verbatim: "ivLyrics"))', '.accessibilityAddTraits(.isHeader)',
-              '@ScaledMetric(relativeTo: .largeTitle)', '.leftToRight', 'CTFontCopyVariation(font)']:
+              '@ScaledMetric private var pointSize', 'relativeTo: .largeTitle', '.leftToRight', 'CTFontCopyVariation(font)']:
     assert token in wordmark
 assert 'UINavigationBar.appearance' not in wordmark + home
 assert 'testHomeWordmarkExactWeightsAndLocalizedNavigation' in ui_tests
@@ -114,8 +131,8 @@ assert "return !DebugSettingsUIHarness.enabled" in declaration(content, "private
 assert "if liveLifecycleEnabled" in content and "guard liveLifecycleEnabled else { return }" in content
 assert "testLyricsPageSettingsOpenAndReturn" in ui_tests
 assert "testLyricsPageSettingsLargeTextAndLandscape" in navigation_check
-assert "-only-testing:ivLyrics-IOSUITests/SettingsLayoutUITests/testAIProviderBadgeCentersWithAccessibilityText" in navigation_check
-assert "-only-testing:ivLyrics-IOSUITests/SettingsLayoutUITests/testProviderBadgeCenters" in navigation_check
+assert "-only-testing:ivLyrics-IOSUITests/SettingsLayoutUITests/testProviderRowsWithAccessibilityText" in navigation_check
+assert "-only-testing:ivLyrics-IOSUITests/SettingsLayoutUITests/testProviderRowsOpenTheirPages" in navigation_check
 assert '"IVLYRICS_UI_AUTO_HIDE"' in harness and "testLandscapeSettingsRevealAfterAutoHide" in navigation_check
 assert 'simctl bootstatus "$NAVIGATION_DEVICE" -b' in navigation_check
 assert "DebugSettingsUIHarness.credentialService" in (SRC / "SecureStringStore.swift").read_text()
@@ -132,33 +149,52 @@ for field, key in {
     "inputDuration": "duration", "inputSpotifyId": "spotify_id", "inputIsrc": "isrc",
 }.items():
     assert f'{field} = defaults.string(forKey: "manual_track_{key}") ?? ""' in normal_init
-switch = declaration(controls, "struct SettingsSwitchStyle:")
-assert ".toggleStyle(.switch)" in switch and "Button {" not in switch and ".frame(minHeight: 44)" in switch
-assert "height: 44" in declaration(declaration(controls, "struct SettingsSlider:"), "func sizeThatFits(")
-assert 'SettingsSearchField(prompt: settings.t("settings.search")' in content and '"settings.search"' in ui_tests
-native_search = declaration(controls, "struct SettingsSearchField:")
-assert "UITextField()" in native_search and "max(48, preferredFont.lineHeight + 20)" in native_search
+switch = declaration(components, "struct SettingsSwitchStyle:")
+assert ".toggleStyle(.switch)" in switch and "Button {" not in switch
+toggle_row = declaration(components, "struct SettingsToggleRow:")
+assert ".toggleStyle(SettingsSwitchStyle())" in toggle_row and ".settingsRowSurface()" in toggle_row
+assert "minHeight: SettingsMetrics.rowHeight" in declaration(components, "private struct SettingsRowSurface:")
+assert "static let rowHeight: CGFloat = 60" in design
+slider = (SRC / "SettingsSlider.swift").read_text()
+assert "height: SettingsMetrics.touch" in declaration(declaration(slider, "struct SettingsSlider:"), "func sizeThatFits(")
+# A partly raised sheet keeps 8pt from both sides and is drawn smaller by that much, down to the narrowest iPhone.
+touch = float(re.search(r"static let touch: CGFloat = ([\d.]+)", design).group(1))
+assert touch * (375 - 16) / 375 >= 44, "a control in a sheet is at least 44pt on the screen"
+# A page can be scrolled over a slider, and touching one never makes it jump.
+assert "abs(velocity.x) > abs(velocity.y)" in declaration(slider, "final class SettingsNativeSlider:")
+assert "startValue + travel" in slider and "touchesBegan" not in slider
+assert 'SettingsSearchBox(prompt: settings.t("settings.search")' in root and 'identifier: "settings.search"' in root and '"settings.search"' in ui_tests
+native_search = declaration(fields, "struct SettingsNativeTextField:")
+search_box = declaration(sheets, "struct SettingsSearchBox:")
+assert "SettingsNativeTextField(" in search_box and "var height: CGFloat = 52" in search_box
+assert "let field = Field()" in native_search and "final class Field: UITextField" in native_search
+assert "max(height, ceil(font.lineHeight) + 24)" in native_search
 assert "field.adjustsFontSizeToFitWidth = false" in native_search
-assert 'field.accessibilityIdentifier = "settings.search"' in native_search
+assert "field.accessibilityIdentifier = identifier.isEmpty ? nil : identifier" in native_search
 assert "func textFieldShouldReturn(" in native_search and "field.resignFirstResponder()" in native_search
 update_search = declaration(native_search, "func updateUIView(")
 assert "scheduleFocus(field)" in update_search
 assert "becomeFirstResponder()" not in update_search and "resignFirstResponder()" not in update_search
-assert "if field.font != font" in update_search
-text_field = declaration(controls, "struct SettingsTextFieldStyle:")
-assert ".background(palette?.surface2 ?? SettingsDesign.control" in text_field
-assert ".strokeBorder(palette?.line2 ?? SettingsDesign.strongBorder)" in text_field
-assert 'SettingsActionLabel(title: resetTitle)' in popup
-assert 'SettingsActionLabel(title: delta > 0' in popup
+assert "if field.text != text { field.text = text }" in update_search
+text_field = declaration(fields, "struct SettingsTextField:")
+assert ".background(palette.surface2, in:" in text_field and "SettingsNativeTextField(" in text_field
+# Surfaces are told apart by lightness alone; the only outline is the chosen picture.
+kit = design + components + fields + sheets + frame + root + slider
+assert kit.count("strokeBorder(") == 1 and ".shadow(" not in kit and "LinearGradient" not in kit and "Material" not in kit
+offset_row = declaration(popup, "struct SettingsOffsetRow:")
+assert "label: resetTitle) { set(0) }" in offset_row and "ForEach(SettingsOffset.steps" in offset_row
+assert "static let steps = [-100, -50, -10, 10, 50, 100]" in (SRC / "SettingsOptions.swift").read_text()
 assert 'lyrics.menu.offset.video.delta.' in ui_tests and 'lyrics.menu.offset.video.reset' in ui_tests
-assert '.accessibilityIdentifier("settings.root")' not in declaration(content, "struct SettingsView:")
+assert '.accessibilityIdentifier("settings.root")' not in root
 assert 'case "accessibility5": return .accessibility5' in harness
 assert ui_tests.count('textSize: "accessibility5"') >= 2
 assert "viewport.contains(target)" in ui_tests and "frame.minY < viewport.minY" in ui_tests
 assert "withVelocity: .slow, thenHoldForDuration: 0.25" in ui_tests
 assert '"lyrics.menu.video.apply"' in popup and '"lyrics.menu.regenerate"' in popup
 assert 'settings.t("tmi.regenerate")' not in popup
-assert 'Color.black.opacity(0.56)' in popup and 'scrollableContentHeight' not in popup
+popup_sheet = declaration(popup, "struct LyricsTrackSheet:")
+assert ".presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])" in popup_sheet
+assert "scrollableContentHeight" not in popup
 assert "attachment.lifetime = .keepAlways" in ui_tests and "XCUIScreen.main.screenshot()" in ui_tests
 assert "launch-\\(surface)-missing-marker" in ui_tests and "invalid-touch-target-" in ui_tests
 assert "minimumTouchExtent: CGFloat = 44 - 0.000001" in ui_tests
@@ -257,18 +293,21 @@ final class UITextField: NSObject {
     func becomeFirstResponder() { isFirstResponder = true; becomes += 1 }
     func resignFirstResponder() { isFirstResponder = false; resigns += 1 }
 }
-final class InputState { var text = "", focused = false }
-struct SettingsSearchField {
+final class InputState { var text = "", focused = false, submits = 0 }
+enum ReturnKey { case search, next }
+struct SettingsNativeTextField {
     let state: InputState
+    var submit = ReturnKey.search
     var text: String { get { state.text } nonmutating set { state.text = newValue } }
     var isFocused: Bool { get { state.focused } nonmutating set { state.focused = newValue } }
+    func onSubmit() { state.submits += 1 }
 }
 '''
 focus_checks = r'''
 @main struct FocusChecks {
     @MainActor static func main() async throws {
         let state = InputState(), field = UITextField()
-        let coordinator = Coordinator(SettingsSearchField(state: state))
+        let coordinator = Coordinator(SettingsNativeTextField(state: state))
         var checks = 0
         func check(_ value: @autoclosure () -> Bool) {
             checks += 1; precondition(value(), "Native search focus contract failed")
@@ -301,7 +340,10 @@ focus_checks = r'''
         coordinator.textFieldDidEndEditing(field)
         check(!state.focused)
         field.isFirstResponder = true; state.focused = true
-        check(coordinator.textFieldShouldReturn(field) && !state.focused && !field.isFirstResponder)
+        check(coordinator.textFieldShouldReturn(field) && !state.focused && !field.isFirstResponder && state.submits == 1)
+        coordinator.parent.submit = .next
+        field.isFirstResponder = true; state.focused = true
+        check(coordinator.textFieldShouldReturn(field) && field.isFirstResponder && state.submits == 2) // The next field takes over.
         print("Settings UI regression: \(checks) deferred native-search focus checks passed")
     }
 }

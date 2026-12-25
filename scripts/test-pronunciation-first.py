@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(prefix="ivlyrics-pronunciation-first-") as dire
 # Wiring: views draw what the view model resolves for the current lyrics only.
 model = (SRC / "AppViewModel.swift").read_text()
 view = (SRC / "ContentView.swift").read_text()
+behavior = (SRC / "SettingsPlayerPages.swift").read_text()
 repository = (SRC / "AiLyricsRepository.swift").read_text()
 assert "lines: displayLyricsResult.lines," in model, "the timeline shows the pronunciation-first copy"
 assert "lyrics: displayLyricsResult," in model, "picture in picture shows the same copy"
@@ -52,7 +53,8 @@ assert view.count("PronunciationFirst.Fill.matching(pronunciationFill.") == 2, "
 fill_row = view[view.index("    private func pronunciationFillText("):view.index("struct SyllableKaraokeText: View")]
 assert "bounceEnabled: false" in fill_row and 'kind: "vocal"' in fill_row, "the fill row has no bounce or effect"
 assert "pronunciationFill: pronunciationFill.lineFill(line)," in view
-assert "model.setPronunciationFirst(!enabled)" in view and "isOn: pronunciationFillBinding)" in view
+assert "model.setPronunciationFirst(!enabled)" in view
+assert "set: { model.setPronunciationKaraokeFill($0) })" in behavior and "set: { model.setSyncedPronunciation($0) })" in behavior
 assert "PronunciationFirst.parse(try await callProviderRaw(prompt: prompt, settings: connection), items: chunk)" in repository
 assert "PronunciationRequests.batches(items, chunk: chunks).map { TimedJob(items: $0, repair: false) }" in repository, \
     "pronunciation timing goes out as small requests side by side"
@@ -75,9 +77,9 @@ assert "syncedPronunciationEnabled: syncedPronunciationEnabled\n        )" in se
 assert "settings.syncedPronunciationEnabled && settings.pronunciationFirstEnabled && pronunciationShownForCurrentSource" in model
 assert "settings.syncedPronunciationEnabled && pronunciationShownForCurrentSource && lyricsResult.lines.contains" in model, \
     "the lyrics page toggle appears only with synced pronunciation"
-assert 'toggleRow("setting.synced_pronunciation", descriptionKey: "setting.synced_pronunciation_desc",' in view
-assert 'if settings.syncedPronunciationEnabled || revealedRowID == "setting.pronunciation_karaoke_fill" {' in view, \
-    "the fill row needs synced pronunciation"
+assert 'SettingsToggleRow(title: settings.t("setting.synced_pronunciation"), detail: settings.t("setting.synced_pronunciation_desc"),' in behavior
+assert ('SettingsConditionalRow(id: "setting.pronunciation_karaoke_fill", shown: settings.syncedPronunciationEnabled, '
+        'controller: "setting.synced_pronunciation")') in behavior, "the fill row needs synced pronunciation"
 # Pronunciation-first reads 200 ms ahead on the lyric clock, outside the sync offsets.
 assert "+ Int64(globalOffsetMs + trackOffsetMs + bluetoothOffsetMs + pronunciationLeadMs)" in model
 assert "+ Double(globalOffsetMs + trackOffsetMs + bluetoothOffsetMs + pronunciationLeadMs)" in model
@@ -97,6 +99,13 @@ struct RuleStub { var pronunciationEnabled = true }
 struct SnapshotStub: Sendable {
     var enabled = true
     var pronunciation = true
+    var research = false
+    /// The settings with a provider that can answer, whichever is chosen.
+    var forResearch: SnapshotStub {
+        var ready = self
+        ready.research = true
+        return ready
+    }
     func ruleForSource(_ source: String) -> RuleStub { RuleStub(pronunciationEnabled: pronunciation) }
     func resolveTargetLanguage(sourceLang: String) -> String { "ko" }
 }
@@ -130,6 +139,7 @@ actor AiLyricsRepository {
     func loadTimedPronunciation(track: TrackSnapshot, result: LyricsResult, settings: SnapshotStub, sourceLang: String,
                                 onStarted: @escaping @MainActor @Sendable () -> Void = {}) async -> TimedPronunciationResponse {
         calls += 1
+        precondition(settings.research, "a provider that is ready is asked, also while the chosen one has no key")
         let shouldFail = fails
         await onStarted()
         if shouldFail {

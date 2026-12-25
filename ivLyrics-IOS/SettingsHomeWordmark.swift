@@ -2,8 +2,12 @@ import CoreText
 import SwiftUI
 
 struct SettingsHomeWordmark: View {
-    @ScaledMetric(relativeTo: .largeTitle) private var pointSize = 34
+    @ScaledMetric private var pointSize: CGFloat
     @Environment(\.settingsPalette) private var palette
+
+    init(size: CGFloat = 30) {
+        _pointSize = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+    }
 
     var body: some View {
         let ivFont = IvLyricsFontLoader.variableFont(pointSize, weight: 800)
@@ -12,8 +16,8 @@ struct SettingsHomeWordmark: View {
             .foregroundStyle(palette.text)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, .leftToRight)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "ivLyrics"))
             .accessibilityAddTraits(.isHeader)

@@ -599,7 +599,8 @@ final class AppViewModel: ObservableObject {
     var tmiLoadingText: String {
         aiProviderLoadingText(
             formatKey: "tmi.loading_provider_format",
-            fallbackKey: "tmi.loading"
+            fallbackKey: "tmi.loading",
+            providerName: settings.snapshot.forResearch.provider.label
         )
     }
 
@@ -1214,7 +1215,7 @@ final class AppViewModel: ObservableObject {
 
     /// Show the models in request order, including any OpenAI-compatible fallbacks.
     var motionDirector: String? {
-        let snapshot = settings.snapshot
+        let snapshot = settings.snapshot.forResearch
         guard !snapshot.provider.translationOnly && snapshot.hasApiKey && snapshot.hasModel else { return nil }
         var seen = Set<String>()
         let models = snapshot.openAIConnectionSnapshots.compactMap { connection -> String? in
@@ -1228,7 +1229,7 @@ final class AppViewModel: ObservableObject {
 
     /// The provider's raw answer to the motion lyrics page's direction prompt.
     func requestMotionDirection(prompt: String) async throws -> String {
-        let snapshot = settings.snapshot
+        let snapshot = settings.snapshot.forResearch
         guard !snapshot.provider.translationOnly && snapshot.hasApiKey && snapshot.hasModel else {
             throw CancellationError()
         }
@@ -2403,7 +2404,7 @@ final class AppViewModel: ObservableObject {
             appendLog("ai tmi skipped: current track missing")
             return
         }
-        let snapshotSettings = settings.snapshot
+        let snapshotSettings = settings.snapshot.forResearch
         if snapshotSettings.hasApiKey,
            snapshotSettings.hasModel,
            !defaults.bool(forKey: keyResearchTokenConsentV1) {
@@ -2998,12 +2999,13 @@ final class AppViewModel: ObservableObject {
 
     @Published private(set) var aiConnectionTesting = false
 
-    func testAIConnection() {
+    /// Tests the connection of one provider, whichever is chosen for research.
+    func testAIConnection(_ providerId: String) {
 #if DEBUG
         if debugSettingsUIConsumesAction() { return }
 #endif
         guard !aiConnectionTesting else { return }
-        let tested = settings.snapshot
+        guard let tested = settings.snapshot.selectingAIProvider(providerId) else { return }
         guard tested.hasApiKey, tested.provider.translationOnly || !tested.model.trimmed.isEmpty else {
             showSavedToast(settings.t(!tested.hasApiKey ? "status.ai_key_needed" : "status.ai_model_needed"))
             return
@@ -3015,8 +3017,7 @@ final class AppViewModel: ObservableObject {
             do { try await aiRepository.testConnection(settings: tested); valid = true }
             catch { /* Do not expose provider error bodies containing credentials. */ }
             aiConnectionTesting = false
-            let current = settings.snapshot
-            guard current.provider.id == tested.provider.id, current.apiKeys == tested.apiKeys,
+            guard let current = settings.snapshot.selectingAIProvider(providerId), current.apiKeys == tested.apiKeys,
                   current.baseUrl == tested.baseUrl, current.model == tested.model,
                   current.pollinationsAccessToken == tested.pollinationsAccessToken else { return }
             showSavedToast(settings.t(valid ? "pollinations.status_valid" : "pollinations.status_invalid"))
@@ -3067,17 +3068,14 @@ final class AppViewModel: ObservableObject {
     }
 
     func translationProviderSettingsChanged() {
-        showSavedToast(settings.t("toast.translation_provider_saved"))
         regenerateCurrentAiSupplements(statusKey: "toast.translation_provider_saved")
     }
 
     func saveLanguageRuleAndRegenerate() {
-        showSavedToast(settings.t("toast.language_rule_saved"))
         regenerateCurrentAiSupplements(statusKey: "toast.language_rule_saved")
     }
 
     func outputLanguageChanged() {
-        showSavedToast(settings.t("toast.pronunciation_language_saved"))
         regenerateCurrentAiSupplements(
             statusKey: "toast.pronunciation_language_saved",
             bypassSupplementCache: false,
@@ -3086,7 +3084,6 @@ final class AppViewModel: ObservableObject {
     }
 
     func pronunciationNotationChanged() {
-        showSavedToast(settings.t("toast.settings_saved"))
         regenerateCurrentAiSupplements(
             statusKey: "toast.settings_saved",
             bypassSupplementCache: false,
@@ -3096,7 +3093,6 @@ final class AppViewModel: ObservableObject {
 
     func uiLanguageChanged() {
         refreshLocalizedStatusStrings()
-        showSavedToast(settings.t("toast.ui_language_saved"))
         guard settings.outputLang.caseInsensitiveCompare(AppSettings.outputLangSameUI) == .orderedSame else {
             return
         }
@@ -4729,7 +4725,7 @@ final class AppViewModel: ObservableObject {
         base: LyricsResult,
         bypassCache: Bool
     ) async {
-        let snapshot = settings.snapshot
+        let snapshot = settings.snapshot.forResearch
         guard snapshot.culturalAnnotationsEnabled,
               !base.lines.isEmpty,
               snapshot.hasApiKey,
@@ -5222,7 +5218,7 @@ final class AppViewModel: ObservableObject {
         pronunciationTimingRequestSignature = signature
         pronunciationTimingTask?.cancel()
         let result = lyricsResult
-        let snapshot = settings.snapshot
+        let snapshot = settings.snapshot.forResearch
         let sourceLang = effectiveSelectedRuleSourceLang
         let trackKey = track.stableKey
         pronunciationTimingTask = Task { [weak self, aiRepository] in
@@ -5872,7 +5868,7 @@ final class AppViewModel: ObservableObject {
         if !loginToken.isEmpty {
             return loginToken
         }
-        let manual = settings.apiKeys.trimmed
+        let manual = (settings.aiProviderProfiles["pollinations"]?.apiKeys ?? "").trimmed
         guard !manual.isEmpty else { return "" }
         if manual.hasPrefix("["),
            let data = manual.data(using: .utf8),

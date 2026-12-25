@@ -19,7 +19,7 @@ settings = (SRC / "AppSettings.swift").read_text(encoding="utf-8")
 repository = (SRC / "AiLyricsRepository.swift").read_text(encoding="utf-8")
 lab = (SRC / "PronunciationLabRepository.swift").read_text(encoding="utf-8")
 harness = (SRC / "DebugSettingsUIHarness.swift").read_text(encoding="utf-8")
-content_view = (SRC / "ContentView.swift").read_text(encoding="utf-8")
+ai_pages = (SRC / "SettingsAIPages.swift").read_text(encoding="utf-8")
 
 
 def section(source, start, end):
@@ -57,8 +57,8 @@ slots = section(repository, "    private func loadPronunciationSlots(", "    pri
 assert "settings.readyAIProviderSnapshots" in slots and "linePronunciation" not in slots, "pronunciation by unit stays AI-only"
 timed = section(repository, "    func loadTimedPronunciation(", "    private func timedPronunciationFromDisk(")
 assert "PronunciationLab" not in timed and "linePronunciation" not in timed, "pronunciation timing stays AI-only"
-owners = section(content_view, "    private var aiTaskOwners:", "    private var languageRulesGroup:")
-assert "if provider.pronunciationOnly { continue }" in owners and "linePronunciationProviderIds.first" in owners
+owners = section(ai_pages, "    static func owners(", "    static func enabled(")
+assert "!$0.pronunciationOnly && missing(" in owners and "linePronunciationProviderIds.first" in owners
 
 # The page contract and the test harness.
 assert 'messageHandlerName = "ivLyricsPronunciationLab"' in lab

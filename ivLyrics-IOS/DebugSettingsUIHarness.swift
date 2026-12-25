@@ -49,26 +49,6 @@ extension View {
             }
         }
     }
-
-    /// Measure the actual Text before its badge frame adds space around it.
-    func debugSettingsBadgeTextBounds(_ identifier: String) -> some View {
-        background {
-            if DebugSettingsUIHarness.enabled {
-                DebugSettingsGeometryProbe(identifier: "ui.badge.\(identifier).text", label: "Native badge text bounds")
-            }
-        }
-    }
-
-    func debugSettingsBadgeBounds(_ identifier: String) -> some View {
-        background {
-            if DebugSettingsUIHarness.enabled {
-                DebugSettingsGeometryProbe(identifier: "ui.badge.\(identifier).frame", label: "Native badge frame")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        // Decorations stay hidden in normal launches; only the isolated fixture exposes the probes.
-        .accessibilityHidden(!DebugSettingsUIHarness.enabled)
-    }
 }
 
 /// Hosts production settings/popup/player with isolated settings and no live services.
@@ -138,14 +118,26 @@ struct DebugSettingsUIRoot: View {
         .environment(\.dynamicTypeSize, DebugSettingsUIHarness.textSize)
         .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showingSettings) {
-            SettingsView()
+            SettingsView(close: { showingSettings = false })
                 .environmentObject(settings)
                 .environmentObject(model)
                 .environmentObject(model.playbackClock)
                 .environment(\.dynamicTypeSize, DebugSettingsUIHarness.textSize)
         }
-        .fullScreenCover(isPresented: $model.initialSetupPresented) {
+        .fullScreenCover(isPresented: setupPresented) {
             InitialSetupView()
+                .environmentObject(settings)
+                .environmentObject(model)
+                .environment(\.dynamicTypeSize, DebugSettingsUIHarness.textSize)
+        }
+        .sheet(isPresented: $showingPopup) {
+            LyricsTrackSheet(tab: $tab, openMode: { _ in showingPopup = false }, close: { showingPopup = false })
+                .environmentObject(settings)
+                .environmentObject(model)
+                .environment(\.dynamicTypeSize, DebugSettingsUIHarness.textSize)
+        }
+        .sheet(item: firstLanguagePrompt) { prompt in
+            FirstLanguagePromptSheetView(prompt: prompt)
                 .environmentObject(settings)
                 .environmentObject(model)
                 .environment(\.dynamicTypeSize, DebugSettingsUIHarness.textSize)
@@ -164,10 +156,19 @@ struct DebugSettingsUIRoot: View {
         }
     }
 
+    /// The player surface presents its own sheets.
+    private var firstLanguagePrompt: Binding<FirstLanguagePrompt?> {
+        Binding(get: { DebugSettingsUIHarness.surface == "player" ? nil : model.firstLanguagePrompt }, set: { _ in })
+    }
+
+    private var setupPresented: Binding<Bool> {
+        Binding(get: { DebugSettingsUIHarness.surface != "player" && model.initialSetupPresented }, set: { model.initialSetupPresented = $0 })
+    }
+
     private var popupContent: some View {
         GeometryReader { geometry in
             ZStack {
-                SettingsDesign.background.ignoresSafeArea()
+                SettingsPalette.dark.background.ignoresSafeArea()
                 VStack(spacing: 12) {
                     Text(model.titleText).font(.title).multilineTextAlignment(.center)
                     Text(model.artistText).font(.body)
@@ -192,14 +193,6 @@ struct DebugSettingsUIRoot: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
                 .accessibilityHidden(showingPopup || showingSettings || model.initialSetupPresented || model.firstLanguagePrompt != nil)
-                if showingPopup {
-                    LyricsMetaMenuOverlay(visible: $showingPopup, selectedTab: $tab, screenHeight: geometry.size.height)
-                }
-                if let prompt = model.firstLanguagePrompt {
-                    FirstLanguagePromptSheetView(prompt: prompt)
-                        .id(prompt.id)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -212,7 +205,5 @@ import SwiftUI
 extension View {
     func debugSetupWelcomeState(_ settings: AppSettings, rotating: Bool, stopped: Bool) -> some View { self }
     func debugSettingsHitArea(_ identifier: String) -> some View { self }
-    func debugSettingsBadgeTextBounds(_ identifier: String) -> some View { self }
-    func debugSettingsBadgeBounds(_ identifier: String) -> some View { accessibilityHidden(true) }
 }
 #endif

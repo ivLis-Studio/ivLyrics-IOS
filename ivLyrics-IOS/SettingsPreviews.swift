@@ -88,34 +88,80 @@ struct SettingsRubyLine: View {
 /// The lyrics background in miniature: album-art gradient, blurred gradient, video or a solid colour,
 /// dimmed by the brightness setting.
 struct SettingsPreviewBackground: View {
-    var mode: String
-    var brightness: Int
-    var blur: Int
-    var noise: Bool
-    var solidColor: String
-    var videoScale: Int = 100
+    @EnvironmentObject private var settings: AppSettings
+    /// Shows what a song without a video gets while the background is set to video.
+    var withoutVideo = false
 
     var body: some View {
+        let blur = settings.backgroundBlur
         ZStack {
-            switch mode {
+            // A blurred picture is transparent at its edges.
+            Color(hex: "#1D262C")
+            switch settings.backgroundMode == AppSettings.backgroundVideo && withoutVideo ? settings.backgroundVideoFallback : settings.backgroundMode {
             case AppSettings.backgroundSolid:
-                Color(hex: solidColor)
+                Color(hex: settings.backgroundSolidColor)
             case AppSettings.backgroundBlurGradient:
                 SettingsBlurredArt()
                     .blur(radius: CGFloat(blur) * 0.3)
                     .scaleEffect(1.12)
             case AppSettings.backgroundVideo:
-                LinearGradient(colors: [Color(hex: "#22303A"), Color(hex: "#3A3A33"), Color(hex: "#1F3536"), Color(hex: "#262C35")],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .scaleEffect(CGFloat(max(100, videoScale)) / 100)
-                    .blur(radius: CGFloat(blur) * 0.3)
+                video
             default:
-                SettingsArtGradient()
+                SettingsSampleScene(sky: [Color(hex: "#A87B50"), Color(hex: "#6F6A52"), Color(hex: "#3D5D5C")], sun: Color(hex: "#F0C98A"),
+                                    hill: Color(hex: "#1A242A"))
+                    .scaleEffect(1.1)
+                    .blur(radius: CGFloat(blur) * 0.35)
             }
-            Color.black.opacity(Double(100 - min(100, max(0, brightness))) / 100 * 0.72)
-            if noise { NoiseOverlay() }
+            Color.black.opacity(Double(100 - min(100, max(0, settings.backgroundBrightness))) / 100 * 0.72)
+            if settings.backgroundNoiseEnabled { NoiseOverlay() }
         }
         .clipped()
+    }
+
+    /// A wide video on an upright screen: whole with black above and below, cut at the sides, or pulled to its height.
+    private var video: some View {
+        let aspect = AppearancePolicy.videoAspect(settings.backgroundVideoAspect)
+        return GeometryReader { geometry in
+            SettingsSampleScene(sky: [Color(hex: "#31465A"), Color(hex: "#5A5A4E"), Color(hex: "#2C4B4C")], sun: Color(hex: "#D9D2B8"),
+                                hill: Color(hex: "#182027"))
+                .scaleEffect(x: 1, y: aspect == "stretch" ? 1.9 : 1)
+                .scaleEffect(CGFloat(max(100, settings.backgroundVideoScale)) / 100)
+                .frame(width: geometry.size.width, height: geometry.size.height * (aspect == "fit" ? 0.6 : 1))
+                .clipped()
+                .blur(radius: CGFloat(settings.backgroundBlur) * 0.5)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .background(aspect == "fit" ? Color.black : Color.clear)
+    }
+}
+
+/// A picture with edges, so that blur, zoom and fit can be seen.
+private struct SettingsSampleScene: View {
+    var sky: [Color]
+    var sun: Color
+    var hill: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width, height = geometry.size.height
+            ZStack {
+                LinearGradient(colors: sky, startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(sun)
+                    .frame(width: height * 0.36, height: height * 0.36)
+                    .position(x: width * 0.72, y: height * 0.36)
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: height))
+                    path.addLine(to: CGPoint(x: 0, y: height * 0.74))
+                    path.addLine(to: CGPoint(x: width * 0.34, y: height * 0.46))
+                    path.addLine(to: CGPoint(x: width * 0.6, y: height * 0.78))
+                    path.addLine(to: CGPoint(x: width * 0.78, y: height * 0.62))
+                    path.addLine(to: CGPoint(x: width, y: height * 0.8))
+                    path.addLine(to: CGPoint(x: width, y: height))
+                    path.closeSubpath()
+                }
+                .fill(hill)
+            }
+        }
     }
 }
 
@@ -147,11 +193,10 @@ private struct SettingsColorfulArt: View {
     }
 }
 
-/// Small picture of a background mode for the option cards.
-struct BackgroundModeSwatch: View {
+/// Small picture of a background mode for its tile.
+struct SettingsBackgroundPicture: View {
     var mode: String
     var solidColor: String
-    var height: CGFloat = 56
 
     var body: some View {
         ZStack {
@@ -161,22 +206,28 @@ struct BackgroundModeSwatch: View {
             case AppSettings.backgroundBlurGradient:
                 SettingsBlurredArt().blur(radius: 6).scaleEffect(1.2)
             case AppSettings.backgroundVideo:
-                HStack(spacing: 0) {
-                    ForEach(0..<12, id: \.self) { index in
-                        (index.isMultiple(of: 2) ? Color(hex: "#17181C") : Color(hex: "#1D1F25"))
-                    }
-                }
+                Color(hex: "#23262C")
                 Image(systemName: "play.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.white.opacity(0.85))
+                    .font(.system(size: 16))
+                    .foregroundStyle(Color.white.opacity(0.9))
             default:
                 SettingsArtGradient()
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .accessibilityHidden(true)
+    }
+}
+
+/// Silhouette of a tonearm for its tile.
+struct SettingsTonearmPicture: View {
+    @Environment(\.settingsPalette) private var palette
+    var style: String
+
+    var body: some View {
+        TonearmGlyph(style: style)
+            .stroke(palette.text, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            .frame(width: 32, height: 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.surface2)
     }
 }
 
@@ -214,6 +265,30 @@ struct TonearmGlyph: Shape {
 
 // MARK: - Previews
 
+private struct SettingsPreviewLimitKey: EnvironmentKey {
+    static let defaultValue: CGFloat = .infinity
+}
+
+extension EnvironmentValues {
+    /// The height a preview has at the top of a page. In the page itself it is as tall as it likes.
+    var settingsPreviewLimit: CGFloat {
+        get { self[SettingsPreviewLimitKey.self] }
+        set { self[SettingsPreviewLimitKey.self] = newValue }
+    }
+}
+
+/// Makes what a preview shows smaller where it is too tall for its place, so that nothing of it is cut off.
+private struct SettingsPreviewFit: ViewModifier {
+    @Environment(\.settingsPreviewLimit) private var limit
+    var anchor: UnitPoint
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [limit, anchor] content, geometry in
+            content.scaleEffect(min(1, limit / max(1, geometry.size.height)), anchor: anchor)
+        }
+    }
+}
+
 private func settingsPreviewFont(_ family: String, size: CGFloat, weight: Font.Weight) -> Font {
     switch family {
     case "system": return .system(size: size, weight: weight)
@@ -245,10 +320,21 @@ private func settingsTextAlignment(_ value: String) -> (TextAlignment, Horizonta
     }
 }
 
-/// Lyrics page in miniature: header, the previous and the current line, optionally a cultural note.
+/// Lyrics page in miniature: header, the previous and the current line, optionally a cultural note in
+/// the style of the lyrics page or of LP mode.
 struct SettingsLyricsPreview: View {
+    enum Annotation { case none, page, vinyl }
+
     @EnvironmentObject private var settings: AppSettings
-    var annotation = false
+    @Environment(\.settingsPreviewLimit) private var limit
+    var annotation: Annotation = .none
+    /// The voice whose colour is being changed; its line then shows that colour.
+    var voice: String? = nil
+    /// Shows the line above as sung by a voice that the creator of the sync gave a colour.
+    var creatorVoice = false
+    var withoutVideo = false
+    /// A colour that is in none of the listener's own.
+    private static let creatorColor = "#6FD6C4"
 
     var body: some View {
         let _ = settings.typographyRevision
@@ -259,73 +345,47 @@ struct SettingsLyricsPreview: View {
         let headerTitle = typography.style(AppSettings.typoLyricsHeaderTitle)
         let headerArtist = typography.style(AppSettings.typoLyricsHeaderArtist)
         ZStack {
-            SettingsPreviewBackground(
-                mode: settings.backgroundMode,
-                brightness: settings.backgroundBrightness,
-                blur: settings.backgroundBlur,
-                noise: settings.backgroundNoiseEnabled,
-                solidColor: settings.backgroundSolidColor,
-                videoScale: settings.backgroundVideoScale
-            )
+            SettingsPreviewBackground(withoutVideo: withoutVideo)
             VStack(alignment: stackAlignment, spacing: 14) {
-                VStack(alignment: stackAlignment, spacing: 2) {
+                // As on the lyrics page, the alignment only moves the lyrics.
+                VStack(alignment: .leading, spacing: 2) {
                     Text(SettingsPreviewSamples.title)
                         .font(.pretendard(15 * headerTitle.scale, weight: headerTitle.fontWeight))
                     Text(SettingsPreviewSamples.artist)
                         .font(.pretendard(11.5 * headerArtist.scale, weight: headerArtist.fontWeight))
                         .opacity(0.7)
                 }
-                if !annotation {
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if annotation == .none {
                     lyricLine(SettingsPreviewSamples.voice, active: false,
-                              color: speakerColor(colors, slot: "female1"), typography: typography, alignment: textAlignment, stack: stackAlignment)
+                              color: Color(hex: voice == nil && creatorVoice && settings.useSyncCreatorSpeakerColors
+                                           ? Self.creatorColor : colors.hex(voice ?? "female1")), typography: typography, alignment: textAlignment, stack: stackAlignment)
                 }
                 lyricLine(SettingsPreviewSamples.tomorrow, active: true,
-                          color: speakerColor(colors, slot: AppSettings.speakerColorNormal), typography: typography, alignment: textAlignment, stack: stackAlignment)
-                if annotation {
+                          color: Color(hex: colors.hex(AppSettings.speakerColorNormal)), typography: typography, alignment: textAlignment, stack: stackAlignment)
+                if annotation != .none {
+                    let vinyl = annotation == .vinyl
+                    let family = vinyl ? settings.culturalAnnotationsVinylFontFamily : settings.culturalAnnotationsFontFamily
+                    let size = vinyl ? settings.culturalAnnotationsVinylFontSize : settings.culturalAnnotationsFontSize
+                    let weight = vinyl ? settings.culturalAnnotationsVinylFontWeight : settings.culturalAnnotationsFontWeight
                     Text(settings.t("settings.preview.sample_note"))
-                        .font(settingsPreviewFont(settings.culturalAnnotationsFontFamily,
-                                                  size: CGFloat(settings.culturalAnnotationsFontSize) * 0.85,
-                                                  weight: settingsPreviewWeight(settings.culturalAnnotationsFontWeight)))
-                        .opacity(Double(settings.culturalAnnotationsOpacity) / 100)
+                        .font(settingsPreviewFont(family, size: CGFloat(size) * 0.85, weight: settingsPreviewWeight(weight)))
+                        .opacity(Double(vinyl ? settings.culturalAnnotationsVinylOpacity : settings.culturalAnnotationsOpacity) / 100)
                         .multilineTextAlignment(textAlignment)
                         .fixedSize(horizontal: false, vertical: true)
-                        .opacity(settings.culturalAnnotationsEnabled ? 1 : 0.35)
                 }
             }
             .foregroundStyle(Color.white)
-            .shadow(color: Color.black.opacity(0.35), radius: 3)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.vertical, 18)
             .frame(maxWidth: .infinity, alignment: frameAlignment)
+            .modifier(SettingsPreviewFit(anchor: textAlignment == .center ? .top : textAlignment == .trailing ? .topTrailing : .topLeading))
         }
-        .overlay(alignment: .topTrailing) { tag }
-        .frame(maxWidth: .infinity, minHeight: 210)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        // Left and right mean the sides of the screen in every language.
+        .environment(\.layoutDirection, .leftToRight)
+        .frame(maxWidth: .infinity, minHeight: min(limit, annotation == .none ? 200 : 160))
         .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
-    }
-
-    private var tag: some View {
-        Text(annotation ? settings.t("setting.cultural_annotations") : backgroundModeLabel)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(Color.white.opacity(0.9))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .padding(8)
-    }
-
-    private var backgroundModeLabel: String {
-        switch settings.backgroundMode {
-        case AppSettings.backgroundBlurGradient: return settings.t("background.mode.blur_gradient")
-        case AppSettings.backgroundVideo: return settings.t("background.mode.video")
-        case AppSettings.backgroundSolid: return settings.t("background.mode.solid")
-        default: return settings.t("background.mode.gradient")
-        }
-    }
-
-    private func speakerColor(_ colors: AppSettings.SpeakerColorSettings, slot: String) -> Color {
-        settings.useSyncCreatorSpeakerColors ? Color(hex: colors.hex(slot)) : Color.white
     }
 
     private func lyricLine(_ line: SettingsSampleLine, active: Bool, color: Color,
@@ -353,6 +413,9 @@ struct SettingsLyricsPreview: View {
 /// Main player screen in miniature: artwork, title, artist, the bottom lyric lines and a progress bar.
 struct SettingsMainScreenPreview: View {
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.settingsPreviewLimit) private var limit
+    /// The text whose size is being changed; it is shown even while the main screen leaves it out.
+    var editing: String? = nil
 
     var body: some View {
         let _ = settings.typographyRevision
@@ -365,14 +428,7 @@ struct SettingsMainScreenPreview: View {
         let pronunciation = typography.style(AppSettings.typoMainPreviewPronunciation)
         let translation = typography.style(AppSettings.typoMainPreviewTranslation)
         ZStack {
-            SettingsPreviewBackground(
-                mode: settings.backgroundMode,
-                brightness: settings.backgroundBrightness,
-                blur: settings.backgroundBlur,
-                noise: settings.backgroundNoiseEnabled,
-                solidColor: settings.backgroundSolidColor,
-                videoScale: settings.backgroundVideoScale
-            )
+            SettingsPreviewBackground()
             VStack(spacing: 6) {
                 SettingsArtGradient()
                     .frame(width: 64, height: 64)
@@ -383,16 +439,16 @@ struct SettingsMainScreenPreview: View {
                     .font(.pretendard(12.5 * artist.scale, weight: artist.fontWeight))
                     .opacity(0.72)
                 VStack(spacing: 2) {
-                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemOriginal) {
+                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemOriginal) || editing == AppSettings.typoMainPreviewOriginal {
                         SettingsRubyLine(line: line, size: 14 * original.scale, weight: original.fontWeight, color: Color.white,
                                          showsReadings: settings.japaneseFuriganaEnabled, alignment: .center)
                     }
-                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemPronunciation) {
+                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemPronunciation) || editing == AppSettings.typoMainPreviewPronunciation {
                         Text(line.pronunciation)
                             .font(.pretendard(11 * pronunciation.scale, weight: pronunciation.fontWeight))
                             .opacity(0.75)
                     }
-                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemTranslation) {
+                    if AppSettings.previewItemEnabled(items, AppSettings.previewItemTranslation) || editing == AppSettings.typoMainPreviewTranslation {
                         Text(settings.t(line.translationKey))
                             .font(.pretendard(11.5 * translation.scale, weight: translation.fontWeight))
                             .opacity(0.85)
@@ -412,9 +468,9 @@ struct SettingsMainScreenPreview: View {
             .foregroundStyle(Color.white)
             .fixedSize(horizontal: false, vertical: true)
             .padding(18)
+            .modifier(SettingsPreviewFit(anchor: .top))
         }
-        .frame(maxWidth: .infinity, minHeight: 230)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: min(limit, 220))
         .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
     }
@@ -435,7 +491,7 @@ struct SettingsPipPreview: View {
         let translationScale = CGFloat(AppSettings.clampPipTranslationSizePercent(settings.pipTranslationSizePercent)) / 100
         let line = SettingsPreviewSamples.tomorrow
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.surface3)
+            palette.surface
             ZStack(alignment: .topLeading) {
                 pipBackground
                 if settings.pipShowArtwork {
@@ -457,11 +513,11 @@ struct SettingsPipPreview: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment)
             }
             .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .shadow(color: Color.black.opacity(0.3), radius: 8, y: 4)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .environment(\.layoutDirection, .leftToRight)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 210)
+        .frame(height: 212)
         .accessibilityHidden(true)
     }
 
@@ -480,10 +536,15 @@ struct SettingsPipPreview: View {
     }
 }
 
-/// LP mode in miniature: record, label, tonearm and the lyric lines under the record.
+/// LP mode in miniature: record, label, tonearm and the lyric lines under the record. The record takes the room that
+/// the lyrics leave.
 struct SettingsVinylPreview: View {
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.settingsPreviewLimit) private var limit
+    /// A text under the record is being changed; it is shown even while LP mode leaves the lyrics out.
+    var editing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let _ = settings.typographyRevision
@@ -491,16 +552,24 @@ struct SettingsVinylPreview: View {
         let record = CGFloat(AppSettings.clampVinylSizePercent(settings.vinylRecordSizePercent)) / 100
         let album = CGFloat(AppSettings.clampVinylSizePercent(settings.vinylAlbumSizePercent)) / 100
         let arm = CGFloat(AppSettings.clampVinylTonearmSizePercent(settings.vinylTonearmSizePercent)) / 100
-        let spinning = settings.vinylAnimationsEnabled && settings.vinylCenterRotationEnabled && !reduceMotion
+        // Folded, or with its page, the preview is gone. Behind other apps it stands still.
+        let spinning = settings.vinylAnimationsEnabled && settings.vinylCenterRotationEnabled && !reduceMotion && scenePhase == .active
         let secondsPerTurn = 1.8 / max(0.25, Double(VinylMotionPolicy.speedPercent(settings.vinylRotationSpeedPercent)) / 100)
-        let diameter = min(170, 132 * record)
+        // The largest record still fits.
+        let diameter = 124 * record
+        let lyrics = settings.vinylLyricsEnabled || editing
+        let original = typography.style(AppSettings.typoVinylOriginal)
+        let pronunciation = typography.style(AppSettings.typoVinylPronunciation)
+        let translation = typography.style(AppSettings.typoVinylTranslation)
+        let lines = (22 * original.scale + 15 * pronunciation.scale + 16 * translation.scale) * 1.3 + 4
+        let room = min(176, max(72, limit - 32 - (lyrics ? lines + 14 : 0)))
         let line = SettingsPreviewSamples.tomorrow
         ZStack {
             SettingsBlurredArt().blur(radius: 4).scaleEffect(1.1)
             Color.black.opacity(0.3)
-            VStack(spacing: 14) {
+            VStack(spacing: 14 * room / 176) {
                 ZStack(alignment: .topTrailing) {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spinning)) { context in
+                    TimelineView(.animation(paused: !spinning)) { context in
                         let angle = spinning
                             ? (context.date.timeIntervalSinceReferenceDate / secondsPerTurn * 360).truncatingRemainder(dividingBy: 360)
                             : 0
@@ -511,13 +580,12 @@ struct SettingsVinylPreview: View {
                     TonearmGlyph(style: AppSettings.normalizeVinylTonearmStyle(settings.vinylTonearmStyle))
                         .stroke(finishColor, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                         .frame(width: 92 * arm, height: 92 * arm)
-                        .offset(x: 34, y: -6)
+                        .offset(x: 16, y: 0)
                 }
                 .frame(width: 220, height: 176)
-                if settings.vinylLyricsEnabled {
-                    let original = typography.style(AppSettings.typoVinylOriginal)
-                    let pronunciation = typography.style(AppSettings.typoVinylPronunciation)
-                    let translation = typography.style(AppSettings.typoVinylTranslation)
+                .scaleEffect(room / 176)
+                .frame(width: 220 * room / 176, height: room)
+                if lyrics {
                     VStack(spacing: 2) {
                         Text(line.original)
                             .font(.pretendard(22 * original.scale, weight: original.fontWeight))
@@ -534,9 +602,10 @@ struct SettingsVinylPreview: View {
                 }
             }
             .padding(16)
+            .modifier(SettingsPreviewFit(anchor: .top))
         }
-        .frame(maxWidth: .infinity, minHeight: 250)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .environment(\.layoutDirection, .leftToRight)
+        .frame(maxWidth: .infinity, minHeight: min(limit, 240))
         .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
     }
