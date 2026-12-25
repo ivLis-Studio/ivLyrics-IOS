@@ -140,6 +140,9 @@ assert '.onChange(of: currentResolvedLabels)' in vinyl and 'labelSnapshots.label
 assert 'labelSnapshots.update(currentResolvedLabels, retaining:' in vinyl
 assert '.accessibilityLabel(title)' in vinyl and '.accessibilityLabel(artist)' in vinyl
 assert vinyl.count('.clipped()') >= 2
+# A right-to-left app would mirror the record away from the tonearm, which is drawn in points from the left.
+scene = vinyl[vinyl.index('.coordinateSpace(name: VinylCoordinateSpace.name)'):vinyl.index('.onAppear(perform: enter)')]
+assert '.environment(\\.layoutDirection, .leftToRight)' in scene
 # Both artwork layouts share the entry action, while menu entry and LP dismissal
 # remain independent. The native UI test exercises the real importCloudSettings.
 assert 'cornerRadius: 24, onTap: presentVinylModeFromArtwork)' in view

@@ -89,6 +89,8 @@ struct VinylPlayerModeView: View {
         .coordinateSpace(name: VinylCoordinateSpace.name)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+        // A right-to-left app mirrors positions and shapes, but not the drawn tonearm, the turned cover or touches.
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(settings.t("vinyl.mode"))
         .onAppear(perform: enter)
