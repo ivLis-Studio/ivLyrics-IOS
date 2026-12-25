@@ -829,6 +829,8 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(238.0 / 255.0))
+        // Playback runs from left to right in every language, like the drawn timeline and button symbols.
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private func performMainMetaHaptic() {
@@ -1263,6 +1265,7 @@ private struct PortraitPlayerProgressSection: View {
                     .foregroundStyle(.white.opacity(174.0 / 255.0))
             }
             .font(.pretendard(12))
+            .environment(\.layoutDirection, .leftToRight)
         }
     }
 }
@@ -2828,6 +2831,7 @@ private struct LandscapeTransportControls: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, 2)
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private func timeText(_ ms: Int64) -> String {

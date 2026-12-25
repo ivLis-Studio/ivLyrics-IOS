@@ -18,6 +18,12 @@ def section(start, end):
     return view[first:view.index(end, first + len(start))]
 
 
+# The timeline and the button symbols are drawn from left to right, so their labels and order have to stay as well.
+for start, end in [("private struct PortraitPlayerProgressSection", "/// Re-renders its content whenever the playback position"),
+                   ("    private var androidTransportControls", "    private func performMainMetaHaptic"),
+                   ("private struct LandscapeTransportControls", "private struct PlayerProgressBar")]:
+    assert ".environment(\\.layoutDirection, .leftToRight)" in section(start, end), start
+
 # The production layout with its modifiers, up to the line motion that follows them.
 row = section("                KaraokeSegmentFlowLayout(alignment: ", "                .modifier(LyricLineMotionModifier(kind: hasInlineEffects")
 drawing = "import SwiftUI\n" + "\n".join([
