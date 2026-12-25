@@ -4018,7 +4018,11 @@ final class AppViewModel: ObservableObject {
                     artist: latestTrack.artist,
                     album: latestTrack.album,
                     packageName: latestTrack.packageName,
-                    mediaId: IvLyricsUtilities.firstNonEmpty(loaded.resolvedSpotifyTrackId, track.mediaId),
+                    // A file on the device, or a song Spotify replaces per country, resolves to another id. Taking it
+                    // over would make Spotify's next update look like a new song and load everything again.
+                    mediaId: latestTrack.isReportedBySpotify
+                        ? latestTrack.mediaId
+                        : IvLyricsUtilities.firstNonEmpty(loaded.resolvedSpotifyTrackId, track.mediaId),
                     isrc: IvLyricsUtilities.firstNonEmpty(loaded.resolvedIsrc, track.isrc),
                     durationMs: latestTrack.durationMs > 0 ? latestTrack.durationMs : track.durationMs,
                     positionMs: latestTrack.positionNow(),
@@ -4187,6 +4191,10 @@ final class AppViewModel: ObservableObject {
         let incomingKey = incoming.stableKey
         let previousKey = currentTrack?.stableKey ?? ""
         let changedTrack = previousKey != incomingKey
+        if !changedTrack, incoming.artworkURL == nil {
+            // Spotify has no cover for a file on the device: keep the one its lyrics search found.
+            incoming.artworkURL = currentTrack?.artworkURL
+        }
         inputTitle = incoming.title
         inputArtist = incoming.artist
         inputAlbum = incoming.album

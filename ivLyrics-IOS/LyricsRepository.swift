@@ -1599,7 +1599,7 @@ actor LyricsRepository {
             artist: IvLyricsUtilities.firstNonEmpty(match.artist, track.artist),
             album: IvLyricsUtilities.firstNonEmpty(match.album, track.album),
             packageName: track.packageName,
-            mediaId: IvLyricsUtilities.firstNonEmpty(match.spotifyId, track.mediaId),
+            mediaId: track.mediaId,
             isrc: IvLyricsUtilities.firstNonEmpty(match.isrc, track.isrc),
             durationMs: match.durationMs > 0 ? match.durationMs : track.durationMs,
             positionMs: position,

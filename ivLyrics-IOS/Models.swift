@@ -191,6 +191,11 @@ struct TrackSnapshot: Equatable, Hashable, Sendable {
         packageName == Self.localTimelinePackage
     }
 
+    /// Reported by Spotify (App Remote or Web API), which repeats the same id with every update of this track.
+    var isReportedBySpotify: Bool {
+        packageName == "com.spotify.client" || packageName == "spotify.web-api"
+    }
+
     var hasUsableMetadata: Bool {
         !title.isEmpty && !artist.isEmpty
     }
