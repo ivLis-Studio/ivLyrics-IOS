@@ -96,8 +96,15 @@ prelude += declaration(model, "@Published private(set) var youtubeInfo:").replac
 prelude += declaration(model, "    var currentYouTubePlayerSelection:") + "\n"
 prelude += declaration(model, "    func registerYouTubePlayer(") + "\n"
 prelude += declaration(model, "    func receiveYouTubePlayerEvent(") + "\n}\n"
-prelude += "@MainActor final class MountProbe { var identity: YouTubePlayerIdentity?; var lastSyncAt: Double = 0\n"
+prelude += "final class WKWebView {}\n"
+prelude += "@MainActor final class MountProbe { var identity: YouTubePlayerIdentity?; var lastSyncAt: Double = 0, mountedAt = Date.distantPast\n"
+prelude += "    let webView = WKWebView(); var playerReady = true, videoPlaying = true, visibleState = true, events: [String] = []\n"
+prelude += "    func playerEvent(_ identity: YouTubePlayerIdentity, _ event: String) { events.append(event) }\n"
+prelude += "    func updateVisibility(for webView: WKWebView, visible: Bool) { visibleState = visible }\n"
+prelude += declaration(bridge, "        func webViewWebContentProcessDidTerminate(") + "\n"
 prelude += declaration(bridge, "        func mount(") + "\n}\n"
+# The next update mounts the current selection whenever the mounted one differs or is gone.
+assert "if context.coordinator.identity?.selection != selection {" in declaration(bridge, "    func updateUIView(")
 prelude += r'''
 @MainActor final class ModelProbe {
     var videoTimingShareInFlight = false
@@ -197,6 +204,15 @@ checks = r'''
         check(player.youtubePlayerReadiness.permitsSharing(for: remount), "Ready after detach/remount enables Share without reselection")
         for event in ["ready", "failed", "detached"] { player.receiveYouTubePlayerEvent(nextTrack, event: event) }
         check(player.youtubePlayerReadiness.permitsSharing(for: remount), "Old document callbacks cannot disable the ready remount")
+        // iOS ends the page's process in the background, or right after the page was mounted.
+        mounts.webViewWebContentProcessDidTerminate(WKWebView())
+        check(mounts.identity == remount && mounts.events.isEmpty, "Another page's end is ignored")
+        mounts.webViewWebContentProcessDidTerminate(mounts.webView)
+        check(mounts.identity == remount && !mounts.visibleState && !mounts.playerReady && !mounts.videoPlaying && mounts.events == ["failed"],
+              "A page that ends at once is hidden and not loaded again")
+        mounts.mountedAt = Date(timeIntervalSinceNow: -60)
+        mounts.webViewWebContentProcessDidTerminate(mounts.webView)
+        check(mounts.identity?.selection != selection && mounts.events == ["failed", "failed"], "The next update mounts the video again")
         let discarded = mounts.mount(selection, onMounted: { player.registerYouTubePlayer($0) })
         mounts.identity = nil
         try await Task.sleep(nanoseconds: 20_000_000)

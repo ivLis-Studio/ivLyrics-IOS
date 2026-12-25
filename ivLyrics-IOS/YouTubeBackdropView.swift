@@ -150,12 +150,14 @@ struct YouTubeBackdropView: UIViewRepresentable {
         var playing = false
         var playerReady = false
         var visibleState = false
+        var mountedAt = Date.distantPast
 
         @discardableResult
         func mount(_ selection: YouTubePlayerSelection, onMounted: @escaping (YouTubePlayerIdentity) -> Void) -> YouTubePlayerIdentity {
             let identity = YouTubePlayerIdentity(selection: selection)
             self.identity = identity
             lastSyncAt = 0
+            mountedAt = Date()
             DispatchQueue.main.async { [weak self] in
                 guard self?.identity == identity else { return }
                 onMounted(identity)
@@ -225,6 +227,18 @@ struct YouTubeBackdropView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             self.webView(webView, didFail: navigation, withError: error)
+        }
+
+        /// iOS ends the page's process in the background, and WebKit brings back an empty page because this one came
+        /// from a string. Without an identity the next update mounts the video again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard self.webView === webView, let identity else { return }
+            // A page that ends right after it was mounted would only be loaded over and over.
+            if Date().timeIntervalSince(mountedAt) > 5 { self.identity = nil }
+            playerReady = false
+            videoPlaying = false
+            updateVisibility(for: webView, visible: false)
+            playerEvent(identity, "failed")
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
