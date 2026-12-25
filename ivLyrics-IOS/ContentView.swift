@@ -1278,24 +1278,27 @@ struct ContentView: View {
 private struct PortraitPlayerProgressSection: View {
     @EnvironmentObject private var model: AppViewModel
     @Environment(\.coveredPageDecorationsPaused) private var coveredPagePaused
+    @State private var dragPositionMs: Int64?
     var metadataControlsSpacing: CGFloat
 
     var body: some View {
         PlaybackProgressReader(clock: coveredPagePaused ? .frozen : model.playbackProgress) {
+            let shownMs = dragPositionMs ?? model.nowPositionMs
             PlayerProgressBar(
                 positionMs: model.nowPositionMs,
                 durationMs: model.durationMs,
                 height: 24,
+                dragPositionMs: $dragPositionMs,
                 onSeek: model.seek(toPlaybackPositionMs:)
             )
             .padding(.horizontal, 2)
             .padding(.top, metadataControlsSpacing)
 
             HStack(spacing: 0) {
-                Text(androidPlayerTime(model.nowPositionMs))
+                Text(androidPlayerTime(shownMs))
                     .foregroundStyle(.white.opacity(204.0 / 255.0))
                 Spacer()
-                Text("-" + androidPlayerTime(max(0, model.durationMs - model.nowPositionMs)))
+                Text("-" + androidPlayerTime(max(0, model.durationMs - shownMs)))
                     .foregroundStyle(.white.opacity(174.0 / 255.0))
             }
             .font(.pretendard(12))
@@ -2671,6 +2674,7 @@ private struct LandscapeTransportControls: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppViewModel
     @Environment(\.coveredPageDecorationsPaused) private var coveredPagePaused
+    @State private var dragPositionMs: Int64?
 
     var body: some View {
         PlaybackProgressReader(clock: coveredPagePaused ? .frozen : model.playbackProgress) {
@@ -2679,18 +2683,20 @@ private struct LandscapeTransportControls: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 5) {
+        let shownMs = dragPositionMs ?? model.nowPositionMs
+        return VStack(spacing: 5) {
             PlayerProgressBar(
                 positionMs: model.nowPositionMs,
                 durationMs: model.durationMs,
                 height: 22,
+                dragPositionMs: $dragPositionMs,
                 onSeek: model.seek(toPlaybackPositionMs:)
             )
 
             HStack {
-                Text(timeText(model.nowPositionMs))
+                Text(timeText(shownMs))
                 Spacer()
-                Text("-" + timeText(max(0, model.durationMs - model.nowPositionMs)))
+                Text("-" + timeText(max(0, model.durationMs - shownMs)))
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white.opacity(0.74))
@@ -2733,10 +2739,15 @@ private struct PlayerProgressBar: View {
     var positionMs: Int64
     var durationMs: Int64
     var height: CGFloat = 28
+    /// Where the finger is while it drags. The times beside the bar follow it as well.
+    @Binding var dragPositionMs: Int64?
     var onSeek: (Int64) -> Void
 
-    @State private var dragPositionMs: Int64?
+    private enum Drag { case undecided, seeking, leaving }
+    @State private var drag = Drag.undecided
+    @GestureState private var touched = false
 
+    private static let touchHeight: CGFloat = 44
     private let trackStroke: CGFloat = 3.6
     private let thumbRadius: CGFloat = 5.0
 
@@ -2765,32 +2776,41 @@ private struct PlayerProgressBar: View {
                     style: StrokeStyle(lineWidth: trackStroke, lineCap: .round)
                 )
 
+                let thumb = dragPositionMs == nil ? thumbRadius : thumbRadius * 1.6
                 var thumbPath = Path()
                 thumbPath.addEllipse(in: CGRect(
-                    x: endX - thumbRadius,
-                    y: centerY - thumbRadius,
-                    width: thumbRadius * 2,
-                    height: thumbRadius * 2
+                    x: endX - thumb,
+                    y: centerY - thumb,
+                    width: thumb * 2,
+                    height: thumb * 2
                 ))
                 context.fill(thumbPath, with: .color(.white.opacity(242.0 / 255.0)))
             }
-            .contentShape(Rectangle())
+            // Taller than the bar looks, for the finger: it reaches into the space above and the times below.
+            .contentShape(Rectangle().inset(by: min(0, height - Self.touchHeight) / 2))
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($touched) { _, touched, _ in touched = true }
                     .onChanged { value in
                         guard canSeek else { return }
-                        dragPositionMs = position(for: value.location.x, width: width)
+                        let moved = value.translation
+                        if drag == .undecided, max(abs(moved.width), abs(moved.height)) > 10 {
+                            // A swipe up from here opens the lyrics and must not move the song.
+                            drag = abs(moved.height) > abs(moved.width) ? .leaving : .seeking
+                        }
+                        dragPositionMs = drag == .leaving ? nil : position(for: value.location.x, width: width)
                     }
                     .onEnded { value in
-                        guard canSeek else {
-                            dragPositionMs = nil
-                            return
-                        }
-                        let target = position(for: value.location.x, width: width)
-                        dragPositionMs = nil
-                        onSeek(target)
+                        guard canSeek, drag != .leaving else { return }
+                        onSeek(position(for: value.location.x, width: width))
                     }
             )
+            // Also when the system takes the touch away, which ends no gesture.
+            .onChange(of: touched) { _, touched in
+                guard !touched else { return }
+                drag = .undecided
+                dragPositionMs = nil
+            }
         }
         .frame(height: height)
         .opacity(canSeek ? 1 : 0.58)
