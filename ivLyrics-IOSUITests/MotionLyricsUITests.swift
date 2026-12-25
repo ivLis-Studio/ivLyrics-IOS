@@ -66,7 +66,7 @@ final class MotionLyricsUITests: XCTestCase {
         XCTAssertTrue(root.waitForExistence(timeout: 10), "The entry did not open motion lyrics")
         wait("landscape") { window.frame.width > window.frame.height }
         // Neither the menu nor the lyrics page it was opened over stays above the mode.
-        wait("menu gone") { !entry.exists && !self.app.otherElements["lyrics.menu.root"].exists }
+        wait("menu gone") { !entry.exists && !self.app.buttons["lyrics.menu.close"].exists }
         capture("motion-from-menu")
         // The button shows from the moment the mode opens.
         closePoint(of: root, in: window).tap()

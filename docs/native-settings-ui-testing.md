@@ -42,7 +42,8 @@ screenshot matrix captures the home page and every settings menu (three scroll
 positions each) in Korean in both themes, plus Appearance, AI and Advanced in
 landscape at AX5; those captures are review evidence, not assertions. It checks
 button/input frames against the 44-point minimum and verifies that popup close and
-footer controls remain fully inside the window. Search asserts the native input's
+footer controls remain fully inside the window. A button in the system's bar reports
+only its symbol, so its touch area is tried with a tap near the edge. Search asserts the native input's
 own frame and taps near its top edge to verify focus across its height. Reveal
 gestures scroll in either direction and require visibility, not just `isHittable`.
 After one native menu/result tap, navigation waits for the home scroll to disappear
@@ -50,8 +51,7 @@ and the destination scroll to exist and be hittable (up to 30 seconds for loaded
 Simulators). This is a state wait, not a tap retry; reveal's container check, native
 pointer actions, 44-point targets and full-frame scroll containment remain unchanged.
 The Video portrait path also measures and taps all six offset buttons and reset,
-checking their displayed values and restoring zero before dismissal. Input borders
-are drawn inside their bounds rather than relying on test geometry tolerances.
+checking their displayed values and restoring zero before dismissal.
 Screenshots use the full native display to avoid application-cropping artifacts
 after rotation, and launch/assertion failures retain screenshots and AX trees too.
 A Debug-only non-interactive geometry probe
@@ -78,30 +78,30 @@ xcrun simctl launch booted kr.ivlis.ivlyrics.ios --ivlyrics-ui-test
 
 Supported surfaces are `settings`, `language`, `video`, `background`, `sync`,
 `lrclib`, `onboarding` and `first-language`; settings tab values are `home` (the default menu list with search),
-`general`, `providers`, `ai`, `appearance`, `lyrics`, `player` and `system`.
+`general`, `providers`, `ai`, `appearance`, `lyrics`, `player`, `vinyl`, `system`
+and `current_track`. A page below a menu follows a slash, such as `ai/gemini` or
+`providers/lrclib`.
 `IVLYRICS_UI_THEME` is `dark` (default) or `light`. Set
 `SIMCTL_CHILD_IVLYRICS_UI_TEXT_SIZE=accessibility3` or `accessibility5` for accessibility text, and
 rotate the Simulator to inspect landscape. The default is English and standard
 Large text. Stable identifiers include:
 
 - `settings.search`, `settings.search.clear`, `settings.close`, `settings.scroll`
-- `settings.home`, `settings.wordmark`, `settings.menu.<menu>`, `settings.theme.light`, `settings.theme.dark`,
+- `settings.home`, `settings.wordmark`, `settings.menu.<menu>`, `settings.theme.<light|dark>`
+  (one button, named after the theme it changes to),
   `settings.preview.toggle`
 - `settings.result.setting.metadata_translation`, `settings.toggle.metadata`
-- `settings.ai.toggle.local-ai`, `settings.ai.expand.<provider>`, `settings.toggle.cultural`,
-  `settings.lyrics.toggle.<provider>`
+- `settings.ai.open.<provider>`, `settings.ai.toggle.<provider>`, `settings.lyrics.open.<provider>`,
+  `settings.lyrics.toggle.<provider>`, `settings.toggle.cultural`
+- `settings.options.close`, `settings.options.scroll`, `settings.confirm.accept`, `settings.confirm.cancel`,
+  `settings.sheet.title`, `settings.sheet.scroll`
 - `lyrics.menu.close`, `lyrics.menu.scroll`, `lyrics.menu.regenerate`
 - `lyrics.menu.video.url`, `lyrics.menu.video.apply`
 
-The focused `testProviderBadgeCenters` and
-`testAIProviderBadgeCentersWithAccessibilityText` cases compare native text bounds
-against their badge frames (both axes, 0.5pt tolerance), retaining screenshots and
-AX trees. They cover single/double-digit ranks, the shared lyrics-provider rank,
-and GG/OC/PA connection initials in English/dark and Korean/light AX5. Rank badges
-retain their 22pt minimum; connection badges remain exactly 30pt. Debug-only
-`ui.badge.<rank.N|connection.provider>.text` / `.frame` probes are exposed only in
-the isolated fixture; decorative badges stay hidden from accessibility otherwise.
-These tests require a native Simulator run; host checks do not prove centering.
+The focused `testProviderRowsOpenTheirPages`, `testProviderRowsWithAccessibilityText` and
+`testProviderMovesBetweenListsAndKeepsItsOrder` cases check that a provider's row opens its page,
+that the row and its switch are separate touch targets in English/dark and Korean/light AX5, and
+that a provider in use can change its place without dragging.
 
 The home heading is a single accessible `ivLyrics` header, using Pretendard's
 variable `wght` axis at 800 for `iv` and 250 for `Lyrics`. It scales with Dynamic
@@ -110,7 +110,7 @@ focused `testHomeWordmarkExactWeightsAndLocalizedNavigation` and
 `testHomeWordmarkLandscapeAccessibilityText` retain English/dark, Korean/light,
 and landscape AX5 screenshots. Their fixture-only AX value reads the actual two
 CoreText fonts handed to SwiftUI, asserting both weights and the absence of font
-fallback. The optimized navigation gate runs these cases alongside all eight
+fallback. The optimized navigation gate runs these cases alongside all nine
 categories. Physical-device typography and VoiceOver speech remain device checks.
 Settings tests rotate after the real launch marker appears, so rotation targets
 the mounted full-screen cover. They still require the native window to become
@@ -140,6 +140,7 @@ registration, release validation and artifact inspection.
 
 ```sh
 python3 scripts/test-settings-ui.py
+python3 scripts/test-settings-logic.py
 python3 scripts/validate-i18n.py
 ```
 
@@ -160,7 +161,7 @@ views live in `SetupViews.swift`:
   opt-in, and required Client ID plus a separate optional metadata disclosure for
   Client Secret. Basic setup skips inactive metadata validation, so an invalid old
   Secret cannot block App Remote; the stored Secret remains intact. The existing Spotify
-  registration guide is disclosed on demand; its redirect URI remains copyable.
+  registration guide opens as a sheet with numbered steps; a tap copies its values.
 - Language switching, both themes, native 48pt credential inputs, keyboard Return,
   empty-ID gating, secret failure/retry, and exact ID/secret drafts after Back.
 - First-phase Hello / 안녕하세요 crossfades every 3.5 seconds without changing

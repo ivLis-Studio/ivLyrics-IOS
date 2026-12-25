@@ -159,7 +159,7 @@ final class SettingsLayoutUITests: XCTestCase {
         // iPhone SE. Keep ordinary native scrolling bounded, but let it reach
         // the same controls on the smallest supported display.
         for _ in 0..<64 {
-            let viewport = app.windows.firstMatch.frame.insetBy(dx: 1, dy: 1).intersection(scroll.frame)
+            var viewport = app.windows.firstMatch.frame.insetBy(dx: 1, dy: 1).intersection(scroll.frame)
             // CI can transiently report {inf, inf, 0, 0} for the entire AX
             // hierarchy. Wait for a fresh viewport before calculating a drag.
             if !Self.validRevealFrame(viewport) {
@@ -171,6 +171,11 @@ final class SettingsLayoutUITests: XCTestCase {
             let target = element.exists ? Self.revealHitFrame(element.frame, in: viewport) : nil
             if let target, Self.validRevealFrame(target), viewport.contains(target),
                !requiresHittable || element.isHittable { return }
+            // The keyboard covers the lower part of a scroll view, whose own frame stays the same.
+            let keyboard = app.keyboards.firstMatch
+            if keyboard.exists, keyboard.frame.minY > viewport.minY {
+                viewport.size.height = min(viewport.height, keyboard.frame.minY - viewport.minY)
+            }
             let distance = Self.revealDragDistance(for: target, in: viewport)
             if distance == 0 {
                 wait(NSPredicate { _, _ in
@@ -233,6 +238,20 @@ final class SettingsLayoutUITests: XCTestCase {
         }
     }
 
+    /// The system draws a round button around what a bar item shows and reports only what is inside, which is less
+    /// than 44pt high. So the edge of its touch area is tried here, and the frame only has to lie in the window.
+    private func tapEdge(ofBarButton button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        assertBarButton(button, file: file, line: line)
+        // Just inside what the system draws. How far a finger may miss it is the system's business.
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: button.frame.height / 2 - 3)).tap()
+    }
+
+    private func assertBarButton(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(button.isHittable, file: file, line: line)
+        XCTAssertTrue(app.windows.firstMatch.frame.insetBy(dx: 1, dy: 1).contains(button.frame), file: file, line: line)
+    }
+
     private func assertNativeToggle(_ toggle: XCUIElement) {
         XCTAssertTrue(toggle.isHittable)
         // AX may expose the 31pt native switch rather than its 44pt wrapper.
@@ -243,48 +262,64 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertFalse(toggle.frame.isEmpty)
     }
 
-    private func assertBadgeCentered(_ identifier: String, size: CGFloat, fixed: Bool = false) {
-        let badge = app.otherElements["ui.badge.\(identifier).frame"]
-        // These Debug-only geometry probes deliberately disable interaction.
-        // XCTest can throw an activation-point error when asked to hit-test
-        // them, even after the measured frame is visible. Real controls keep
-        // the default hittability requirement in reveal/assertTouchTarget.
-        reveal(badge, scrollID: "settings.scroll", requiresHittable: false)
-        let text = app.otherElements["ui.badge.\(identifier).text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 4))
-        capture("centered-\(identifier)")
-        XCTAssertFalse(text.frame.isEmpty)
-        XCTAssertGreaterThanOrEqual(badge.frame.width, size)
-        XCTAssertGreaterThanOrEqual(badge.frame.height, size)
-        XCTAssertEqual(text.frame.midX, badge.frame.midX, accuracy: 0.5)
-        XCTAssertEqual(text.frame.midY, badge.frame.midY, accuracy: 0.5)
-        if fixed {
-            XCTAssertEqual(badge.frame.width, size, accuracy: 0.5)
-            XCTAssertEqual(badge.frame.height, size, accuracy: 0.5)
-            XCTAssertLessThan(text.frame.width, badge.frame.width, "Measure the text separately from its square")
-        }
+    /// A provider row holds three things that must not cover each other: the way to its page, its switch and,
+    /// while it is in use, its handle.
+    private func checkProviderRow(_ kind: String, _ provider: String) {
+        let open = app.buttons["settings.\(kind).open.\(provider)"]
+        let toggle = app.switches["settings.\(kind).toggle.\(provider)"]
+        reveal(toggle, scrollID: "settings.scroll")
+        assertNativeToggle(toggle)
+        reveal(open, scrollID: "settings.scroll")
+        assertTouchTarget(open)
+        XCTAssertFalse(open.label.isEmpty)
+        XCTAssertFalse((open.value as? String ?? "").isEmpty, "The row says what the provider can do or still needs")
+        XCTAssertFalse(open.frame.insetBy(dx: 1, dy: 1).intersects(toggle.frame.insetBy(dx: 1, dy: 1)),
+                       "Opening \(provider) and switching it are separate targets")
+        capture("provider-row-\(provider)")
     }
 
-    private func checkAIProviderBadges() {
-        for rank in [1, 10] { assertBadgeCentered("rank.\(rank)", size: 22) }
-        // Production initials are GG, OC and PA (Pollinations.ai), respectively.
-        for provider in ["gemini", "chatgpt", "pollinations"] {
-            assertBadgeCentered("connection.\(provider)", size: 30, fixed: true)
-        }
-    }
-
-    func testProviderBadgeCenters() {
+    func testProviderRowsOpenTheirPages() {
         launch(tab: "ai")
-        checkAIProviderBadges()
+        for provider in ["pronunciation-lab", "gemini", "chatgpt", "pollinations"] { checkProviderRow("ai", provider) }
+        let chatgpt = app.buttons["settings.ai.open.chatgpt"]
+        reveal(chatgpt, scrollID: "settings.scroll")
+        chatgpt.tap()
+        XCTAssertTrue(app.navigationBars["OpenAI ChatGPT"].waitForExistence(timeout: 10))
+        let key = app.descendants(matching: .any)["settings.ai.key"]
+        reveal(key, scrollID: "settings.scroll")
+        let test = app.buttons["settings.ai.test.chatgpt"]
+        reveal(test, scrollID: "settings.scroll")
+        assertTouchTarget(test)
+        capture("provider-page-chatgpt")
         app.terminate()
-        // Lyrics providers reuse the very same rank badge.
         launch(tab: "providers")
-        assertBadgeCentered("rank.1", size: 22)
+        for provider in ["open-lyrics", "lrclib", "unison"] where app.buttons["settings.lyrics.open.\(provider)"].exists {
+            checkProviderRow("lyrics", provider)
+        }
     }
 
-    func testAIProviderBadgeCentersWithAccessibilityText() {
+    func testProviderRowsWithAccessibilityText() {
         launch(tab: "ai", language: "ko", textSize: "accessibility5", theme: "light")
-        checkAIProviderBadges()
+        for provider in ["gemini", "chatgpt"] { checkProviderRow("ai", provider) }
+    }
+
+    /// Switching a provider moves it between the two lists; its page then offers a place in the order.
+    func testProviderMovesBetweenListsAndKeepsItsOrder() {
+        launch(tab: "providers/lrclib")
+        let enabled = app.switches["settings.lyrics.enabled.lrclib"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 10))
+        XCTAssertEqual(enabled.value as? String, "1")
+        let up = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Move up' OR label ENDSWITH 'Move Up'")).firstMatch
+        XCTAssertTrue(up.exists && up.isEnabled, "The last provider in use can move up")
+        assertTouchTarget(up)
+        let place = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Provider [0-9]+\\\\s/\\\\s[0-9]+'")).firstMatch
+        XCTAssertTrue(place.exists, "The row names what the place counts")
+        let before = place.label
+        up.tap()
+        wait(NSPredicate { _, _ in place.label != before }, on: place)
+        enabled.tap()
+        wait(NSPredicate { _, _ in !place.exists }, on: enabled)
+        XCTAssertEqual(enabled.value as? String, "0")
     }
 
     private func checkVideoOffsets() {
@@ -295,8 +330,9 @@ final class SettingsLayoutUITests: XCTestCase {
             assertTouchTarget(button)
             button.tap()
             value += delta
-            XCTAssertEqual(app.staticTexts["lyrics.menu.offset.video.value"].label,
-                           value > 0 ? "+\(value)ms" : "\(value)ms")
+            // Said with the name of the offset, and written with a real minus sign.
+            XCTAssertTrue(app.staticTexts["lyrics.menu.offset.video.value"].label.hasSuffix(
+                ", " + (value > 0 ? "+\(value)ms" : (value < 0 ? "\u{2212}\(-value)ms" : "0ms"))))
         }
         let increment = app.buttons["lyrics.menu.offset.video.delta.100"]
         reveal(increment, scrollID: "lyrics.menu.scroll")
@@ -305,7 +341,7 @@ final class SettingsLayoutUITests: XCTestCase {
         reveal(reset, scrollID: "lyrics.menu.scroll")
         assertTouchTarget(reset)
         reset.tap()
-        XCTAssertEqual(app.staticTexts["lyrics.menu.offset.video.value"].label, "0ms")
+        XCTAssertTrue(app.staticTexts["lyrics.menu.offset.video.value"].label.hasSuffix(", 0ms"))
         capture("video-popup-offset-buttons-and-reset")
     }
 
@@ -326,8 +362,9 @@ final class SettingsLayoutUITests: XCTestCase {
             launch(language: language, theme: theme)
             assertHomeWordmark()
             assertTouchTarget(app.textFields["settings.search"])
-            assertTouchTarget(app.buttons["settings.close"])
-            assertTouchTarget(app.buttons["settings.theme.light"])
+            assertBarButton(app.buttons["settings.close"])
+            // One button that names the theme it changes to.
+            assertBarButton(app.buttons["settings.theme.\(theme == "dark" ? "light" : "dark")"])
             capture("wordmark-\(language)-\(theme)-portrait")
             let general = app.buttons["settings.menu.general"]
             reveal(general, scrollID: "settings.home")
@@ -337,10 +374,12 @@ final class SettingsLayoutUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars[title].exists, "Category title must remain localized")
             let back = app.navigationBars.buttons.element(boundBy: 0)
             XCTAssertFalse(back.label.isEmpty, "The native Back control must retain an accessibility label")
-            assertTouchTarget(back)
+            assertBarButton(back)
             back.tap()
             XCTAssertTrue(app.scrollViews["settings.home"].waitForExistence(timeout: 5))
             XCTAssertEqual(app.staticTexts["settings.wordmark"].label, "ivLyrics")
+            tapEdge(ofBarButton: app.buttons["settings.close"])
+            XCTAssertTrue(app.staticTexts["ui.harness.offline"].waitForExistence(timeout: 5), "The close button leaves the settings")
             app.terminate()
         }
     }
@@ -349,7 +388,7 @@ final class SettingsLayoutUITests: XCTestCase {
         launch(language: "ko", landscape: true, textSize: "accessibility5", theme: "light")
         assertHomeWordmark()
         assertTouchTarget(app.textFields["settings.search"])
-        assertTouchTarget(app.buttons["settings.close"])
+        assertBarButton(app.buttons["settings.close"])
         capture("wordmark-ko-light-landscape-AX5")
     }
 
@@ -363,7 +402,7 @@ final class SettingsLayoutUITests: XCTestCase {
         // The top edge of the 48pt native input must focus too, not only its text baseline.
         search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4))
-        search.typeText("artist")
+        search.typeText("title/artist") // One result, which the keyboard leaves in view on the smallest phone.
         let result = app.buttons["settings.result.setting.metadata_translation"]
         XCTAssertTrue(result.waitForExistence(timeout: 4))
         assertTouchTarget(app.buttons["settings.search.clear"])
@@ -379,6 +418,28 @@ final class SettingsLayoutUITests: XCTestCase {
         toggle.tap()
         XCTAssertNotEqual(toggle.value as? String, before, "Native toggle must actually change the isolated preference")
         capture("general-metadata-long-description")
+    }
+
+    /// Languages are listed in their own words and in those of the app. The English name finds them too, and the field
+    /// stays under the finger when nothing is found.
+    func testLanguageListSearch() {
+        launch(tab: "general", language: "ko")
+        app.buttons["settings.choice.setting.pronunciation_language"].tap()
+        let field = app.textFields["settings.options.search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["English · 영어"].exists)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("japan")
+        XCTAssertTrue(app.buttons["日本語 · 일본어"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["English · 영어"].exists)
+        let place = field.frame.minY
+        field.typeText("qqq")
+        XCTAssertTrue(app.staticTexts["검색 결과가 없습니다"].waitForExistence(timeout: 5))
+        XCTAssertEqual(field.frame.minY, place, accuracy: 1)
+        capture("language-list-nothing-found")
+        app.buttons["settings.options.close"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
     func testAILongDescriptionsAndNativeSwitch() {
@@ -402,7 +463,7 @@ final class SettingsLayoutUITests: XCTestCase {
             let search = app.textFields["settings.search"]
             XCTAssertTrue(search.waitForExistence(timeout: 10))
             search.tap()
-            search.typeText("album cover")
+            search.typeText("tapping album cover")
             let result = app.buttons["settings.result.vinyl.settings.cover_tap"]
             XCTAssertTrue(result.waitForExistence(timeout: 5))
             result.tap()
@@ -460,9 +521,9 @@ final class SettingsLayoutUITests: XCTestCase {
     func testThemeSwitchAndMenuNavigation() {
         launch()
         let light = app.buttons["settings.theme.light"]
-        assertTouchTarget(light)
-        light.tap()
-        wait(NSPredicate(format: "isSelected == true"), on: light)
+        tapEdge(ofBarButton: light)
+        let dark = app.buttons["settings.theme.dark"]
+        wait(NSPredicate { _, _ in dark.exists && !light.exists }, on: dark)
         capture("home-light")
         let providers = app.buttons["settings.menu.providers"]
         reveal(providers, scrollID: "settings.home")
@@ -485,7 +546,9 @@ final class SettingsLayoutUITests: XCTestCase {
             let sync = app.buttons["lyrics.menu.tab.sync"]
             assertTouchTarget(sync)
             sync.tap()
-            XCTAssertTrue(app.staticTexts["Global Sync Offset"].waitForExistence(timeout: 5))
+            let offset = app.staticTexts["lyrics.menu.offset.global.value"]
+            XCTAssertTrue(offset.waitForExistence(timeout: 5))
+            XCTAssertTrue(offset.label.hasPrefix("Global Sync Offset, "))
             XCTAssertTrue(sync.isSelected)
             capture("current-track-sync-\(theme)")
             app.terminate()
@@ -531,17 +594,25 @@ final class SettingsLayoutUITests: XCTestCase {
         let field = app.textFields["settings.lrclib.endpoint"]
         reveal(field, scrollID: "settings.scroll")
         assertTouchTarget(field)
+        capture("lrclib-endpoint-landscape-accessibility")
+        app.terminate()
+        // The button appears with the first change.
+        launch(tab: "providers", language: "ko", textSize: "accessibility5", theme: "light")
+        reveal(field, scrollID: "settings.scroll")
         let save = app.buttons["settings.lrclib.endpoint.save"]
+        XCTAssertFalse(save.exists)
+        field.tap()
+        field.typeText("https://mirror.example/api")
         reveal(save, scrollID: "settings.scroll")
         assertTouchTarget(save)
-        capture("lrclib-endpoint-landscape-accessibility")
+        capture("lrclib-endpoint-save-accessibility")
     }
 
     /// Exercise the reported home -> category route rather than seeding the destination path.
     /// Also run this test with Release optimization and opaque type erasure disabled: Debug's
     /// implicit AnyView wrapping can hide oversized SwiftUI navigation destinations.
     func testEverySettingsCategoryOpensFromHomeAndReturns() {
-        for menu in ["current_track", "general", "providers", "ai", "appearance", "lyrics", "player", "system"] {
+        for menu in ["current_track", "general", "providers", "ai", "appearance", "lyrics", "player", "vinyl", "system"] {
             launch(language: "ko")
             assertHomeWordmark()
             let row = app.buttons["settings.menu.\(menu)"]
@@ -578,7 +649,7 @@ final class SettingsLayoutUITests: XCTestCase {
     /// Screenshot matrix of every settings menu in both themes, plus large-text landscape pages.
     /// Evidence for review only: each capture follows a real launch of the native page.
     func testSettingsMenusScreenshotMatrix() {
-        let menus = ["general", "providers", "ai", "appearance", "lyrics", "player", "system"]
+        let menus = ["general", "providers", "ai", "appearance", "lyrics", "player", "vinyl", "system"]
         for theme in ["dark", "light"] {
             launch(language: "ko", theme: theme)
             capture("matrix-\(theme)-home")
@@ -628,9 +699,9 @@ final class SettingsLayoutUITests: XCTestCase {
         reveal(removeButton, scrollID: "lyrics.menu.scroll")
         assertTouchTarget(removeButton)
         removeButton.tap()
-        let confirmation = app.sheets.firstMatch
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirmation.buttons["lyrics.local.confirmRemove"].exists)
+        let accept = app.buttons["settings.confirm.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.confirm.cancel"].exists)
         capture("local-lyrics-remove-confirmation-large-text")
     }
 
@@ -659,6 +730,7 @@ final class SettingsLayoutUITests: XCTestCase {
         assertTouchTarget(app.buttons["lyrics.menu.close"])
         capture("video-popup-keyboard")
         field.typeText("\n")
+        // The button only stands there while there is an address to apply.
         let apply = app.buttons["lyrics.menu.video.apply"]
         reveal(apply, scrollID: "lyrics.menu.scroll")
         assertTouchTarget(apply)
@@ -740,9 +812,10 @@ final class SettingsLayoutUITests: XCTestCase {
     func testVideoLandscapeAccessibilityControlsReachable() {
         launch("video", landscape: true, textSize: "accessibility3")
         assertTouchTarget(app.buttons["lyrics.menu.close"])
-        let apply = app.buttons["lyrics.menu.video.apply"]
-        reveal(apply, scrollID: "lyrics.menu.scroll")
-        assertTouchTarget(apply)
+        for control in [app.textFields["lyrics.menu.video.url"], app.buttons["lyrics.menu.video.auto"], app.buttons["lyrics.menu.video.community"]] {
+            reveal(control, scrollID: "lyrics.menu.scroll")
+            assertTouchTarget(control)
+        }
         capture("video-popup-landscape-AX3")
     }
 }

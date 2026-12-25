@@ -28,9 +28,11 @@ final class SetupFlowUITests: XCTestCase {
                                  "IVLYRICS_UI_STALE_TRACK": staleTrack ? "1" : "0",
                                  "IVLYRICS_UI_CONFIGURED_LANGUAGE": configuredLanguage ? "1" : "0",
                                  "IVLYRICS_UI_FORCE_PROMPT": forcePrompt ? "1" : "0",
-                                 "IVLYRICS_UI_SAVED_SECRET": savedSecret ? "1" : "0"]
+                                 "IVLYRICS_UI_SAVED_SECRET": savedSecret ? "1" : "0",
+                                 "IVLYRICS_DEBUG_SHOW_LYRICS": surface == "player" ? "1" : "0",
+                                 "IVLYRICS_DEBUG_SHOW_ONBOARDING": surface == "player" ? "1" : "0"]
         app.launch()
-        let marker = closed ? "ui.harness.closed" : (surface == "onboarding" ? "onboarding.title" : "first-language.title")
+        let marker = closed ? "ui.harness.closed" : (surface == "first-language" ? "first-language.apply" : "onboarding.title")
         XCTAssertTrue(app.descendants(matching: .any)[marker].waitForExistence(timeout: 10))
         if landscape {
             wait { self.app.windows.firstMatch.frame.width > self.app.windows.firstMatch.frame.height }
@@ -110,9 +112,15 @@ final class SetupFlowUITests: XCTestCase {
         let next = app.buttons["onboarding.next"]
         let back = app.buttons["onboarding.back"]
         if back.exists {
-            XCTAssertGreaterThanOrEqual(back.frame.minY - next.frame.maxY + 0.000001, 8,
-                                       "The next/back hit areas must retain their full spacing")
+            XCTAssertLessThanOrEqual(back.frame.maxY, app.scrollViews["onboarding.scroll"].frame.minY + 0.000001,
+                                    "Back stands in the bar above the step, never beside the main button")
         }
+        let without = app.buttons["onboarding.without-spotify"]
+        // The step before is still fading out, and the main button may still spring back from its press.
+        waitUntilAtRest(next)
+        waitUntilAtRest(without)
+        XCTAssertGreaterThanOrEqual(without.frame.minY - next.frame.maxY + 0.000001, 6,
+                                   "The main button and the way without Spotify must not touch")
         let help = app.buttons["onboarding.help"]
         if help.exists {
             XCTAssertGreaterThanOrEqual(next.frame.minY - help.frame.maxY + 0.000001, 8,
@@ -121,6 +129,26 @@ final class SetupFlowUITests: XCTestCase {
     }
 
     private func credentials() { next(); next() }
+
+    /// The bar with the back button stays in place while the step scrolls.
+    private func goBack() {
+        let back = app.buttons["onboarding.back"]
+        touchTarget(back)
+        back.tap()
+    }
+
+    /// Light comes first, then dark.
+    private var lightTheme: XCUIElement { app.segmentedControls["onboarding.theme"].buttons.element(boundBy: 0) }
+
+    private var providerHint: XCUIElement { app.descendants(matching: .any)["first-language.provider-hint"] }
+
+    private func chooseLanguage(_ name: String) {
+        openLanguagePicker()
+        let option = app.buttons[name]
+        reveal(option, scrollID: "settings.options.scroll")
+        option.tap()
+    }
+
     private var preferences: String { app.staticTexts["ui.harness.preferences"].label }
 
     private func openLanguagePicker() {
@@ -132,16 +160,20 @@ final class SetupFlowUITests: XCTestCase {
         // A missing sheet must fail here, rather than retrying the opening action.
         let close = app.buttons["settings.options.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 10), "The language picker must open after one tap")
-        // Hittable can become true before the native sheet finishes transforming.
-        // Measure the settled geometry; the 44pt assertions below remain strict.
+        waitUntilAtRest(close)
+        touchTarget(close)
+    }
+
+    /// Hittable can become true before a native sheet finishes transforming.
+    /// Measure the settled geometry; the 44pt assertions after it remain strict.
+    private func waitUntilAtRest(_ element: XCUIElement) {
         var previousFrame: CGRect?
         wait {
-            guard close.exists && close.isHittable else { return false }
-            let frame = close.frame
+            guard element.exists && element.isHittable else { return false }
+            let frame = element.frame
             defer { previousFrame = frame }
             return previousFrame == frame
         }
-        touchTarget(close)
     }
 
     private var welcome: XCUIElement { app.staticTexts["onboarding.title"] }
@@ -167,8 +199,7 @@ final class SetupFlowUITests: XCTestCase {
         capture("welcome-de-light-korean-greeting-only")
         wait { self.welcome.label == "Hello" }
         XCTAssertEqual(welcomeState, state)
-        openLanguagePicker()
-        app.buttons["한국어"].tap()
+        chooseLanguage("한국어 · Koreanisch")
         XCTAssertEqual(welcome.label, "안녕하세요")
         XCTAssertTrue(welcomeState.contains("ui=ko;savedUI=ko;output="))
         XCTAssertTrue(welcomeState.contains("rotating=false;stopped=true"))
@@ -191,9 +222,8 @@ final class SetupFlowUITests: XCTestCase {
         XCTAssertTrue(welcomeState.contains("rotating=false;stopped=true"))
         stays { self.welcome.label == "안녕하세요" }
         next()
-        reveal(app.buttons["onboarding.back"])
-        app.buttons["onboarding.back"].tap()
-        app.buttons["onboarding.theme.light"].tap()
+        goBack()
+        lightTheme.tap()
         let state = welcomeState
         stays { self.welcome.label == "안녕하세요" && self.welcomeState == state }
         capture("welcome-picker-cancel-back-theme-still-stable")
@@ -210,8 +240,7 @@ final class SetupFlowUITests: XCTestCase {
         XCTAssertEqual(welcome.label, "안녕하세요", "Background time must not advance or catch up the greeting")
         wait { self.welcome.label == "Hello" }
         next()
-        reveal(app.buttons["onboarding.back"])
-        app.buttons["onboarding.back"].tap()
+        goBack()
         XCTAssertTrue(welcomeState.contains("rotating=false;stopped=true"))
         stays { self.welcome.label == "Hello" }
         capture("welcome-background-return-and-back-stable")
@@ -265,12 +294,11 @@ final class SetupFlowUITests: XCTestCase {
     func testOnboardingLanguageThemeDraftsAndValidationRetry() {
         launch("onboarding", language: "ko")
         capture("onboarding-ko-dark-display")
-        openLanguagePicker()
-        app.buttons["English"].tap()
+        chooseLanguage("English · 영어")
         wait { self.welcomeState.contains("ui=en;savedUI=en;output=") }
         XCTAssertEqual(app.staticTexts["onboarding.title"].label, "Hello")
-        app.buttons["onboarding.theme.light"].tap()
-        XCTAssertTrue(app.buttons["onboarding.theme.light"].isSelected)
+        lightTheme.tap()
+        XCTAssertTrue(lightTheme.isSelected)
         capture("onboarding-en-light-display")
         next()
         let webAPI = nativeToggle("onboarding.web-api")
@@ -283,9 +311,9 @@ final class SetupFlowUITests: XCTestCase {
         next()
         XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
         enterID()
-        reveal(app.buttons["onboarding.metadata"])
-        app.buttons["onboarding.metadata"].tap()
-        let secret = app.secureTextFields.firstMatch
+        nativeToggle("onboarding.metadata").tap()
+        let secret = app.secureTextFields["onboarding.client-secret"]
+        XCTAssertTrue(secret.waitForExistence(timeout: 4))
         reveal(secret)
         touchTarget(secret)
         secret.tap()
@@ -295,9 +323,7 @@ final class SetupFlowUITests: XCTestCase {
         wait { self.app.buttons["onboarding.next"].label == "Try again" }
         XCTAssertTrue(app.staticTexts["onboarding.status"].exists)
         capture("onboarding-validation-failure-retry")
-        let back = app.buttons["onboarding.back"]
-        reveal(back)
-        back.tap()
+        goBack()
         next()
         XCTAssertEqual(app.textFields["onboarding.client-id"].value as? String, "fixture-client")
         reveal(app.buttons["Show"])
@@ -342,21 +368,22 @@ final class SetupFlowUITests: XCTestCase {
     func testIndependentSwitchesProviderHintAndRememberedLanguage() {
         let suite = UUID().uuidString
         launch("first-language", keyless: true, suite: suite)
-        let panel = app.otherElements["ui.hit.first-language.panel"]
-        XCTAssertLessThan(panel.frame.height, 520, "Standard prompt should remain compact")
-        let title = app.staticTexts["first-language.title"]
-        XCTAssertLessThan(title.frame.minX - panel.frame.minX, 24)
-        XCTAssertFalse(app.staticTexts["first-language.provider-hint"].exists)
+        let title = app.staticTexts["settings.sheet.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertLessThan(app.buttons["first-language.apply"].frame.maxY - title.frame.minY, 460, "Standard prompt should remain compact")
+        // iOS keeps a sheet that does not fill the screen 8pt away from its sides.
+        XCTAssertLessThanOrEqual(title.frame.minX - app.windows.firstMatch.frame.minX, 24.5 + 8)
+        XCTAssertFalse(providerHint.exists)
         capture("first-language-en-dark-compact")
-        let translation = nativeToggle("first-language.translation", scrollID: "first-language.scroll")
-        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "first-language.scroll")
+        let translation = nativeToggle("first-language.translation", scrollID: "settings.sheet.scroll")
+        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
         XCTAssertEqual(translation.value as? String, "0")
         XCTAssertEqual(pronunciation.value as? String, "0")
         translation.tap()
         XCTAssertEqual(pronunciation.value as? String, "0")
-        XCTAssertFalse(app.staticTexts["first-language.provider-hint"].exists, "Keyless translation needs no AI hint")
+        XCTAssertFalse(providerHint.exists, "Keyless translation needs no AI hint")
         pronunciation.tap()
-        XCTAssertTrue(app.staticTexts["first-language.provider-hint"].waitForExistence(timeout: 3))
+        XCTAssertTrue(providerHint.waitForExistence(timeout: 3))
         capture("first-language-keyless-pronunciation-hint")
         touchTarget(app.buttons["first-language.apply"])
         touchTarget(app.buttons["first-language.not-now"])
@@ -381,8 +408,8 @@ final class SetupFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["ui.harness.closed"].waitForExistence(timeout: 4))
         XCTAssertTrue(preferences.contains("translation=false;pronunciation=false;prompt=false;rule=true"))
         launch("first-language", staleTrack: true)
-        nativeToggle("first-language.translation", scrollID: "first-language.scroll").tap()
-        XCTAssertTrue(app.staticTexts["first-language.provider-hint"].exists)
+        nativeToggle("first-language.translation", scrollID: "settings.sheet.scroll").tap()
+        XCTAssertTrue(providerHint.waitForExistence(timeout: 3))
         capture("first-language-no-provider-hint")
         app.buttons["first-language.apply"].tap()
         XCTAssertTrue(app.staticTexts["ui.harness.closed"].waitForExistence(timeout: 4))
@@ -395,20 +422,47 @@ final class SetupFlowUITests: XCTestCase {
         launch("first-language", suite: suite, configuredLanguage: true)
         XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
         XCTAssertEqual(app.switches["first-language.pronunciation"].value as? String, "1")
-        XCTAssertTrue(app.staticTexts["first-language.provider-hint"].exists)
-        XCTAssertTrue(app.staticTexts["first-language.provider-hint"].label.contains("Enable a translation provider in Settings"))
-        XCTAssertTrue(app.staticTexts["first-language.provider-hint"].label.contains("Set up an AI provider in Settings"))
-        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "first-language.scroll")
+        XCTAssertTrue(providerHint.waitForExistence(timeout: 3))
+        XCTAssertTrue(providerHint.label.contains("Enable a translation provider in Settings"))
+        XCTAssertTrue(providerHint.label.contains("Set up an AI provider in Settings"))
+        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
         pronunciation.tap()
         XCTAssertEqual(pronunciation.value as? String, "0")
         XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
-        wait { self.app.staticTexts["first-language.provider-hint"].label == "Enable a translation provider in Settings to generate translations." }
+        wait { self.providerHint.label == "Enable a translation provider in Settings to generate translations." }
         app.buttons["first-language.apply"].tap()
         XCTAssertTrue(app.staticTexts["ui.harness.closed"].waitForExistence(timeout: 4))
         launch("first-language", suite: suite, forcePrompt: true)
         XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
         XCTAssertEqual(app.switches["first-language.pronunciation"].value as? String, "0")
         capture("first-language-current-configuration-on-reopen")
+    }
+
+    /// Without Spotify the app is there to search for lyrics, and its settings belong to that as well.
+    func testSettingsAndTheirLanguageWorkWithoutSpotify() {
+        launch("player", language: "ko")
+        let without = app.buttons["onboarding.without-spotify"]
+        reveal(without)
+        without.tap()
+        let search = app.buttons["lyrics-search.close"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        let settings = app.buttons["lyrics.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let general = app.buttons["settings.menu.general"]
+        XCTAssertTrue(general.waitForExistence(timeout: 10))
+        general.tap()
+        let title = app.staticTexts["settings.page.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "일반")
+        app.buttons["settings.choice.setting.ui_language"].tap()
+        let english = app.buttons["English · 영어"]
+        XCTAssertTrue(english.waitForExistence(timeout: 5))
+        english.tap()
+        wait { title.label == "General" }
+        XCTAssertFalse(app.staticTexts["onboarding.title"].exists, "First use does not come back")
+        capture("settings-in-another-language-without-spotify")
     }
 
     func testLandscapeAX5ControlsRemainReachable() {
@@ -424,15 +478,14 @@ final class SetupFlowUITests: XCTestCase {
         next()
         reveal(app.textFields["onboarding.client-id"])
         capture("onboarding-de-light-landscape-AX5-credentials")
-        reveal(app.buttons["onboarding.back"])
         touchTarget(app.buttons["onboarding.back"])
         launch("first-language", language: "de", theme: "light", landscape: true, textSize: "accessibility5")
         capture("first-language-de-light-landscape-AX5-title")
-        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "first-language.scroll")
+        let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
         pronunciation.tap()
         XCTAssertEqual(pronunciation.value as? String, "1")
         let apply = app.buttons["first-language.apply"]
-        reveal(apply, scrollID: "first-language.scroll")
+        reveal(apply, scrollID: "settings.sheet.scroll")
         touchTarget(apply)
         capture("first-language-de-light-landscape-AX5-apply")
         apply.tap()
@@ -454,15 +507,14 @@ final class SetupFlowUITests: XCTestCase {
             reveal(help)
             touchTarget(help)
             help.tap()
-            for _ in 0..<3 {
-                let next = app.buttons["spotify.setup.next"]
-                reveal(next)
-                touchTarget(next)
-                next.tap()
-            }
-            let uri = app.staticTexts["musicplayer-auth://callback"]
-            reveal(uri)
-            XCTAssertTrue(uri.exists)
+            // All six steps stand below each other, and a value is copied with a tap on it.
+            XCTAssertTrue(app.buttons["spotify.setup.close"].waitForExistence(timeout: 5))
+            waitUntilAtRest(app.buttons["spotify.setup.dashboard"])
+            touchTarget(app.buttons["spotify.setup.dashboard"])
+            let uri = app.buttons["settings.copy.musicplayer-auth://callback"]
+            reveal(uri, scrollID: "spotify.setup.scroll")
+            touchTarget(uri)
+            uri.tap()
             capture("matrix-onboarding-ko-\(theme)-redirect-guide")
             launch("first-language", language: "ko", theme: theme)
             capture("matrix-first-language-ko-\(theme)")
