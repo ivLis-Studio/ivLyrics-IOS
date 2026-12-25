@@ -2597,6 +2597,10 @@ struct InAppBrowserWebView: View {
 private struct AndroidLandscapePlayerLayout: Layout {
     var tablet: Bool
     var contentSpacing: CGFloat = 10
+    /// How far the buttons may reach into the space kept clear below them.
+    var reach: CGFloat = 12
+    /// What the upper part gains while the buttons are hidden. The cover does not pay for it.
+    var hiddenGap: CGFloat = 0
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -2613,9 +2617,10 @@ private struct AndroidLandscapePlayerLayout: Layout {
         cache: inout ()
     ) {
         guard subviews.count >= 2 else { return }
-        let childProposal = ProposedViewSize(width: bounds.width, height: nil)
-        let heroSize = subviews[0].sizeThatFits(childProposal)
-        let controlsSize = subviews[1].sizeThatFits(childProposal)
+        let controlsSize = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        // The cover gives way in a low window. The buttons under it were cut off by the edge of the screen.
+        let room = max(0, bounds.height + reach + hiddenGap - controlsSize.height - contentSpacing)
+        let heroSize = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: room))
         let remaining = max(0, bounds.height - heroSize.height - controlsSize.height - contentSpacing)
         let topWeight: CGFloat = tablet ? 0.42 : 0.38
         let bottomWeight: CGFloat = tablet ? 0.26 : 0.24
@@ -2646,8 +2651,8 @@ private struct LandscapePlayerPane: View {
     var body: some View {
         let _ = settings.typographyRevision
         let typography = settings.typographySettings()
-        AndroidLandscapePlayerLayout(tablet: containerSize.width > 900) {
-            VStack(spacing: metadataSpacing) {
+        AndroidLandscapePlayerLayout(tablet: containerSize.width > 900, hiddenGap: metadataSpacing(controlsVisible) - metadataSpacing(true)) {
+            VStack(spacing: metadataSpacing(controlsVisible)) {
                 if settings.landscapeArtworkEnabled {
                     LandscapeArtworkView(size: artworkSize, onTap: onOpenVinyl)
                         .scaleEffect(controlsVisible ? 1 : 1.08)
@@ -2693,7 +2698,7 @@ private struct LandscapePlayerPane: View {
         return max(minimum, rawSize)
     }
 
-    private var metadataSpacing: CGFloat {
+    private func metadataSpacing(_ controlsVisible: Bool) -> CGFloat {
         if containerSize.width > 900 {
             return controlsVisible ? 24 : 34
         }
@@ -2716,7 +2721,8 @@ private struct LandscapeArtworkView: View {
             CoverImage(url: model.currentTrack?.artworkURL)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
         }
-        .frame(width: size, height: size)
+        .frame(maxWidth: size, maxHeight: size)
+        .aspectRatio(1, contentMode: .fit)
         .clipped()
         .artworkSwipeActions(size: size, onTap: onTap)
     }
