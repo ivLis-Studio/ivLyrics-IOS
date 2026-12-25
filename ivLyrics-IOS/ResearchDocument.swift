@@ -286,47 +286,50 @@ struct ResearchDocument: Codable, Equatable, Sendable {
     }
 }
 
+/// Reads a research answer while it streams. Only new text is scanned, and the answer is parsed when one of its
+/// top-level values is complete, since a long answer arrives in thousands of deltas.
 final class ResearchStreamParser {
-    private var buffer = ""
+    private var root: [UInt8] = []
+    private var depth = 0
+    private var inString = false
+    private var escaped = false
+    private var finished = false
     private var lastSignature = ""
+    private var change: ResearchDocument?
 
-    func append(_ delta: String, targetLang: String) -> ResearchDocument? {
-        buffer += delta
-        guard let rootStart = buffer.firstIndex(of: "{") else { return nil }
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var latest: ResearchDocument?
-        var index = rootStart
-        while index < buffer.endIndex {
-            let character = buffer[index]
+    func append(_ delta: String, targetLang: String) {
+        var text = delta.utf8[...]
+        if root.isEmpty { text = text.drop { $0 != UInt8(ascii: "{") } }
+        var completeCount = 0
+        for byte in text where !finished {
             if inString {
                 if escaped { escaped = false }
-                else if character == "\\" { escaped = true }
-                else if character == "\"" { inString = false }
-            } else if character == "\"" {
+                else if byte == UInt8(ascii: "\\") { escaped = true }
+                else if byte == UInt8(ascii: "\"") { inString = false }
+            } else if byte == UInt8(ascii: "\"") {
                 inString = true
-            } else if character == "{" || character == "[" {
+            } else if byte == UInt8(ascii: "{") || byte == UInt8(ascii: "[") {
                 depth += 1
-            } else if character == "}" || character == "]" {
+            } else if byte == UInt8(ascii: "}") || byte == UInt8(ascii: "]") {
                 depth -= 1
-                if depth == 0, let value = parseCandidate(String(buffer[rootStart...index]), targetLang: targetLang) { latest = value }
-            } else if character == ",", depth == 1 {
-                let prefix = String(buffer[rootStart..<index]) + "}"
-                if let value = parseCandidate(prefix, targetLang: targetLang) { latest = value }
+                finished = depth == 0
             }
-            index = buffer.index(after: index)
+            // Up to a comma between two values, or to the bracket that ends the answer.
+            if finished || (!inString && depth == 1 && byte == UInt8(ascii: ",")) { completeCount = root.count }
+            root.append(byte)
         }
-        return latest
+        guard completeCount > 0,
+              let value = try? JSONSerialization.jsonObject(with: Data(root[..<completeCount] + [UInt8(ascii: "}")])) as? [String: Any],
+              let document = ResearchDocument.fromProvider(value, targetLang: targetLang) else { return }
+        let signature = "\(document.sections.count)|\(document.funFacts.count)|\(document.timeline.count)|\(document.sources.count)|\(document.thesis.count)"
+        guard signature != lastSignature else { return }
+        lastSignature = signature
+        change = document
     }
 
-    private func parseCandidate(_ text: String, targetLang: String) -> ResearchDocument? {
-        guard let data = text.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let result = ResearchDocument.fromProvider(root, targetLang: targetLang) else { return nil }
-        let signature = "\(result.sections.count)|\(result.funFacts.count)|\(result.timeline.count)|\(result.sources.count)|\(result.thesis.count)"
-        guard signature != lastSignature else { return nil }
-        lastSignature = signature
-        return result
+    /// The document as far as it has arrived, when it grew since the last call.
+    func takeChange() -> ResearchDocument? {
+        defer { change = nil }
+        return change
     }
 }

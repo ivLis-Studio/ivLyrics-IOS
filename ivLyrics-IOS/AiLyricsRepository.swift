@@ -983,8 +983,8 @@ actor AiLyricsRepository {
                 prompt: prompt, title: title, artist: artist, settings: settings, webSearch: true
             ) { delta in
                 let now = ProcessInfo.processInfo.systemUptime
-                guard let document = webParser.append(delta, targetLang: targetLang),
-                      now - lastPartialEmit >= self.partialEmitMinInterval else { return }
+                webParser.append(delta, targetLang: targetLang)
+                guard now - lastPartialEmit >= self.partialEmitMinInterval, let document = webParser.takeChange() else { return }
                 lastPartialEmit = now
                 await partialUpdate?(.fromResearch(document, targetLang: targetLang, webSearchFallback: false), false, false)
             }
@@ -1000,8 +1000,8 @@ actor AiLyricsRepository {
                 prompt: prompt, title: title, artist: artist, settings: settings, webSearch: false
             ) { delta in
                 let now = ProcessInfo.processInfo.systemUptime
-                guard let document = fallbackParser.append(delta, targetLang: targetLang),
-                      now - lastPartialEmit >= self.partialEmitMinInterval else { return }
+                fallbackParser.append(delta, targetLang: targetLang)
+                guard now - lastPartialEmit >= self.partialEmitMinInterval, let document = fallbackParser.takeChange() else { return }
                 lastPartialEmit = now
                 await partialUpdate?(.fromResearch(document, targetLang: targetLang, webSearchFallback: true), true, false)
             }

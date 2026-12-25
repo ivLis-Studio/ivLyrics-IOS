@@ -26,6 +26,8 @@ on:
       - 'ivLyrics-IOS/SameLanguageLyrics.swift'
       - 'ivLyrics-IOS/AiLyricsRepository.swift'
       - 'ivLyrics-IOS/AIProviderModels.swift'
+      - 'ivLyrics-IOS/ResearchDocument.swift'
+      - 'scripts/test-research-stream.py'
       - 'ivLyrics-IOS/PollinationsAuthClient.swift'
       - 'scripts/test-provider-credentials.py'
       - 'scripts/test-same-language-lyrics.py'
@@ -117,6 +119,8 @@ on:
       - 'ivLyrics-IOS/SameLanguageLyrics.swift'
       - 'ivLyrics-IOS/AiLyricsRepository.swift'
       - 'ivLyrics-IOS/AIProviderModels.swift'
+      - 'ivLyrics-IOS/ResearchDocument.swift'
+      - 'scripts/test-research-stream.py'
       - 'ivLyrics-IOS/PollinationsAuthClient.swift'
       - 'scripts/test-provider-credentials.py'
       - 'scripts/test-same-language-lyrics.py'
@@ -267,6 +271,7 @@ jobs:
           python3 scripts/test-openai-connections.py
           python3 scripts/test-openai-parameters.py
           python3 scripts/test-ai-streaming.py
+          python3 scripts/test-research-stream.py
           python3 scripts/test-local-ai.py
           python3 scripts/test-appearance.py
           python3 scripts/test-vinyl.py
