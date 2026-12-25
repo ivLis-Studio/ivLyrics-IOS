@@ -96,13 +96,14 @@ actor CreatorSupportClient {
     }
 
     func tier(userHash: String, forceRefresh: Bool = false) async throws -> String {
-        var cache = readTierCache()
-        let cached = cache[userHash]
+        let cached = readTierCache()[userHash]
         if !forceRefresh, let cached, cached.expiresAt > Date() {
             return Self.normalizeTier(cached.tier)
         }
 
         let tier = try await fetchTier(userHash: userHash)
+        // Read again: the other creators of a song are looked up at the same time and store theirs meanwhile.
+        var cache = readTierCache()
         cache[userHash] = TierCacheEntry(
             tier: tier,
             expiresAt: Date().addingTimeInterval(Self.tierCacheTTL)
