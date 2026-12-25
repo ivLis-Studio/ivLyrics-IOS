@@ -1800,7 +1800,7 @@ enum VinylArtworkAccent {
         let image: UIImage?
     }
 
-    static func asset(for track: TrackSnapshot) async -> Asset {
+    static func asset(for track: TrackSnapshot, timeout: TimeInterval = 15) async -> Asset {
         let fallback = fallbackColor(key: track.stableKey)
         guard let url = track.artworkURL else {
             return Asset(color: fallback, image: nil)
@@ -1808,7 +1808,7 @@ enum VinylArtworkAccent {
         let request = URLRequest(
             url: url,
             cachePolicy: .returnCacheDataElseLoad,
-            timeoutInterval: 0.32
+            timeoutInterval: timeout
         )
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               !Task.isCancelled,

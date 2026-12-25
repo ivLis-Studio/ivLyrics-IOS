@@ -621,7 +621,8 @@ struct MotionLyricsModeView: View {
 
     private func refreshAccent() async {
         guard let track = model.currentTrack else { return }
-        let color = await VinylArtworkAccent.asset(for: track).color
+        // The previous song's colour stays until this answers.
+        let color = await VinylArtworkAccent.asset(for: track, timeout: 0.32).color
         guard !Task.isCancelled else { return }
         var red: CGFloat = 0
         var green: CGFloat = 0

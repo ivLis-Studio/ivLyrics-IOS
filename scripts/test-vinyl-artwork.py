@@ -2,11 +2,17 @@
 """Run the production vinyl hydration path with controlled out-of-order completions.
 
 Uses string assets instead of UIKit pixels and deliberately completes cancelled
-fetches. No network, simulator or rendered animation is involved.
+fetches. The cover request itself runs against a slow local server with Core
+Graphics in place of UIKit. No network, simulator or rendered animation is involved.
 """
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
+import threading
+import time
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ivLyrics-IOS"
@@ -30,7 +36,7 @@ assert transition.index("incomingTrack = next") < transition.index("Task { @Main
 assert "incomingTrack = current" in declaration("private func refreshCurrentTrackAsset()")
 track_change = vinyl[vinyl.index("        .onChange(of: model.currentTrack) {"):vinyl.index("        .onChange(of: currentResolvedLabels)")]
 assert "refreshCurrentTrackAsset()" in track_change
-assert "timeoutInterval: 0.32" in vinyl
+assert "await VinylArtworkAccent.asset(for: track)" in declaration("private func loadAccent(for"), "The cover waits for a slow connection"
 disappear = vinyl[vinyl.index("        .onDisappear {"):vinyl.index("    @ViewBuilder")]
 assert "artworkTasks.values.forEach { $0.cancel() }" in disappear and "artworkRequests.removeAll()" in disappear
 
@@ -227,3 +233,76 @@ with tempfile.TemporaryDirectory(prefix="ivlyrics-ios-artwork-") as directory:
     main.write_text(code)
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(SRC / "BoundedLRUCache.swift"), str(SRC / "VinylMotionPolicy.swift"), str(main), "-o", str(work / "checks")], check=True)
     subprocess.run([str(work / "checks")], check=True, timeout=30)
+
+# A red cover that takes longer to arrive than the third of a second the motion colour waits.
+pixels = zlib.compress(b"".join(b"\x00" + b"\xe0\x20\x20" * 8 for _ in range(8)))
+chunks = [(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)), (b"IDAT", pixels), (b"IEND", b"")]
+cover = b"\x89PNG\r\n\x1a\n" + b"".join(
+    struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data)) for name, data in chunks)
+
+
+class SlowCover(BaseHTTPRequestHandler):
+    def log_message(self, *arguments):
+        pass
+
+    def do_GET(self):
+        time.sleep(0.8)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(cover)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(cover)
+
+
+request = r'''
+import CoreGraphics
+import Foundation
+import ImageIO
+struct UIColor {
+    var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, components: [CGFloat] = []
+    init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { components = [red, green, blue] }
+    init(hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) { (self.hue, self.saturation, self.brightness) = (hue, saturation, brightness) }
+    func getHue(_ hue: inout CGFloat, saturation: inout CGFloat, brightness: inout CGFloat, alpha: UnsafeMutablePointer<CGFloat>?) -> Bool {
+        // Enough for the red cover of this test.
+        let maximum = components.max()!, minimum = components.min()!
+        (hue, saturation, brightness) = (components[0] == maximum ? 0 : 0.5, (maximum - minimum) / maximum, maximum)
+        return true
+    }
+}
+struct Color: Equatable {
+    var hue: Double
+    init(hue: Double, saturation: Double, brightness: Double) { self.hue = hue }
+    init(uiColor: UIColor) { hue = uiColor.hue }
+}
+final class UIImage {
+    let cgImage: CGImage?
+    init?(data: Data) {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+}
+struct TrackSnapshot { var stableKey: String, artworkURL: URL? }
+''' + declaration("enum VinylArtworkAccent {") + r'''
+@main @MainActor struct Checks {
+    static func main() async {
+        func check(_ value: Bool, _ message: String) { if !value { print("FAIL \(message)"); exit(1) } }
+        let track = TrackSnapshot(stableKey: "song", artworkURL: URL(string: CommandLine.arguments[1])!)
+        let quick = await VinylArtworkAccent.asset(for: track, timeout: 0.32)
+        check(quick.image == nil && quick.color == VinylArtworkAccent.fallbackColor(key: "song"), "The motion colour doesn't wait")
+        let cover = await VinylArtworkAccent.asset(for: track)
+        check(cover.image?.cgImage?.width == 8 && cover.color.hue == 0, "A cover that arrives late is still shown")
+        let missing = await VinylArtworkAccent.asset(for: TrackSnapshot(stableKey: "song", artworkURL: URL(string: "http://127.0.0.1:9/")))
+        check(missing.image == nil && missing.color == VinylArtworkAccent.fallbackColor(key: "song"), "Without a cover the song keeps its colour")
+        print("VINYL_COVER_REQUEST_PASSED")
+    }
+}
+'''
+with tempfile.TemporaryDirectory(prefix="ivlyrics-ios-cover-") as directory:
+    work = Path(directory)
+    (work / "request.swift").write_text(request)
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-enable-upcoming-feature", "NonisolatedNonsendingByDefault",
+                    str(work / "request.swift"), "-o", str(work / "request")], check=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SlowCover)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    subprocess.run([str(work / "request"), f"http://127.0.0.1:{server.server_port}/cover.png"], check=True, timeout=30)
+    server.shutdown()
