@@ -94,6 +94,7 @@ private struct AndroidSlidingMetadataText: View {
 
     @Environment(\.coveredPageDecorationsPaused) private var coveredPageDecorationsPaused
     @Environment(\.playbackAdvancing) private var playbackAdvancing
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var animationStart = Date()
 
     var body: some View {
@@ -184,6 +185,13 @@ private struct AndroidSlidingMetadataText: View {
         let travel = max(0, textWidth - availableWidth)
         guard travel > 0 else { return 0 }
 
+        let moved = travel * movedFraction(at: date, travel: travel)
+        // 0 shows the end this layout starts from. A title that reads the other way begins at its far end.
+        let beginsAtFarEnd = LyricsTextShaping.startsRightToLeft(text) != (layoutDirection == .rightToLeft)
+        return beginsAtFarEnd ? moved - travel : -moved
+    }
+
+    private func movedFraction(at date: Date, travel: CGFloat) -> CGFloat {
         let moveSeconds = min(
             Self.maximumMoveSeconds,
             max(Self.minimumMoveSeconds, Double(travel / Self.pointsPerSecond))
@@ -198,14 +206,14 @@ private struct AndroidSlidingMetadataText: View {
         }
         elapsed -= Self.edgeHoldSeconds
         if elapsed < moveSeconds {
-            return -travel * smoothStep(elapsed / moveSeconds)
+            return smoothStep(elapsed / moveSeconds)
         }
         elapsed -= moveSeconds
         if elapsed < Self.edgeHoldSeconds {
-            return -travel
+            return 1
         }
         elapsed -= Self.edgeHoldSeconds
-        return -travel * (1 - smoothStep(elapsed / moveSeconds))
+        return 1 - smoothStep(elapsed / moveSeconds)
     }
 
     private func smoothStep(_ value: Double) -> CGFloat {
@@ -4463,6 +4471,7 @@ private struct MainLyricPreviewSlideLayout: Layout {
     private static let edgeFadeWidth: CGFloat = 28
 
     var lineProgress: CGFloat
+    var startsRightToLeft = false
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -4491,7 +4500,10 @@ private struct MainLyricPreviewSlideLayout: Layout {
             let fadeWidth = min(Self.edgeFadeWidth, bounds.width * 0.28)
             let startX = bounds.minX + fadeWidth
             let endX = bounds.maxX - fadeWidth - contentSize.width
-            x = startX + (endX - startX) * slideProgress
+            // SwiftUI mirrors these positions in a right-to-left app. A line that reads the other way than the app
+            // begins at its far end.
+            let beginsAtFarEnd = startsRightToLeft != (subviews.layoutDirection == .rightToLeft)
+            x = startX + (endX - startX) * (beginsAtFarEnd ? 1 - slideProgress : slideProgress)
         }
         subview.place(
             at: CGPoint(x: x, y: bounds.midY - contentSize.height * 0.5),
@@ -4547,7 +4559,7 @@ private struct MainLyricPreviewRowView: View {
             // Settings are read once per evaluation: this row renders on every display frame while
             // it follows the playback clock, and each read looks the stored JSON up in UserDefaults.
             let typography = self.typography
-            MainLyricPreviewSlideLayout(lineProgress: lineProgress) {
+            MainLyricPreviewSlideLayout(lineProgress: lineProgress, startsRightToLeft: LyricsTextShaping.startsRightToLeft(row.text)) {
                 previewTextView(typography: typography)
                     .font(typography.font(slotId: row.slotId, baseSize: row.primary ? 17 : 14.5))
                     .lineLimit(1)

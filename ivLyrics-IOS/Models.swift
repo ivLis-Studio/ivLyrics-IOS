@@ -704,6 +704,11 @@ enum LyricsTextShaping {
                 || (0x1EE00...0x1EEFF).contains(value)
         }
     }
+
+    /// Whether a text begins at its right end. Its first letter decides, as in the text engine.
+    static func startsRightToLeft(_ text: String) -> Bool {
+        text.unicodeScalars.first { $0.properties.isAlphabetic }.map { requiresContinuousShaping(String($0)) } ?? false
+    }
 }
 
 enum LyricsWordSegmenter {
