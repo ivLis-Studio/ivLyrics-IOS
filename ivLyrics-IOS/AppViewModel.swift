@@ -2849,6 +2849,7 @@ final class AppViewModel: ObservableObject {
         let previousBase = baseLyricsResult
         let previousResult = lyricsResult
         let previousStatus = status
+        let interruptsLoad = status == .loading || aiLyricsGenerating
         cancelLyricsLoadTask()
         status = .loading
         lyricsLoadingProviderName = "LRCLIB"
@@ -2884,6 +2885,10 @@ final class AppViewModel: ObservableObject {
                 status = previousStatus
                 showSavedToast(manualLrclibStatus)
                 appendLog("manual LRCLIB apply failed: \(detail.isEmpty ? "unknown error" : detail)")
+                if interruptsLoad {
+                    // Choosing the result cancelled this load, and nothing else would finish it.
+                    await runLyricsPipeline(track: track, bypassCache: false, requestID: requestID)
+                }
             }
         }
     }

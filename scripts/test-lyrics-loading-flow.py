@@ -37,19 +37,21 @@ flow = "\n".join(declaration(model, marker) for marker in [
     "    private func resetYouTubeBackgroundForTrack(",
     "    private func youtubeMetadataResult(",
     "    private func loadYouTubeIfNeeded(",
+    "    func applyManualCandidate(",
 ])
 metadata = "struct SpotifyTrackMatch { var spotifyId, title, artist, album, isrc: String; var durationMs: Int64; var artworkURL: URL? }\n"
 metadata += declaration(repository, "    private func hydratedTrack(") + "\n"
 fixtures = '''import Foundation
 @MainActor final class Settings {
     struct Background { var mode: String }
-    static let snapshot = 0
+    let snapshot = 0
     var backgroundMode = AppSettings.backgroundVideo
     func snapshotForTrack(_ key: String) -> Int { 0 }
     func trackSyncOffsetMs(_ key: String) -> Int { 0 }
     func trackVideoSyncOffsetMs(_ key: String) -> Int { 0 }
     func effectiveBackgroundSettings(trackKey: String) -> Background { Background(mode: backgroundMode) }
     func t(_ key: String) -> String { key }
+    func tf(_ key: String, _ argument: String) -> String { key }
 }
 enum AppSettings { static let backgroundVideo = "video" }
 enum LyricsRepository {
@@ -61,6 +63,11 @@ enum LyricsRepository {
 @MainActor final class Lyrics {
     var loads: [String] = []
     var answer: (TrackSnapshot) -> LyricsRepository.LoadedLyrics = { _ in fatalError() }
+    var manualResult: LyricsResult?
+    func loadManualLrclibCandidate(track: TrackSnapshot, selected: ManualLrclibCandidate, settings: Int) async throws -> LyricsResult {
+        guard let manualResult else { throw URLError(.timedOut) }
+        return manualResult
+    }
     func hasLocalLyrics(for track: TrackSnapshot) async -> Bool { false }
     func loadLyrics(track: TrackSnapshot, settings: Int, spotifyUserAccessToken: String,
                     onCachedLyricsLoaded: @escaping (LyricsRepository.LoadedLyrics) async -> Void, onProviderLoading: @escaping (String) async -> Void,
@@ -104,12 +111,23 @@ enum LyricsRepository {
     func spotifyMetadataUserAccessToken() async -> String { "" }
     func localizedLyricsResult(_ result: LyricsResult) -> LyricsResult { result }
     func resetCurrentFurigana() {}
-    func resetLyricsSupplementLoading() {}
+    func resetLyricsSupplementLoading() { aiLyricsGenerating = false }
     func resetWordTiming() {}
     func resetPronunciationTiming() {}
     func startWordTimingIfNeeded(track: TrackSnapshot, base: LyricsResult) {}
     func requestMetadataTranslation(track: TrackSnapshot, base: LyricsResult, bypassCache: Bool) {}
-    func applyLyricsSupplements(track: TrackSnapshot, base: LyricsResult, bypassCache: Bool) async -> LyricsResult { base }
+    var aiLyricsGenerating = false, supplementDelay: UInt64 = 0, manualLrclibStatus = ""
+    func setManualLrclibStatus(_ text: (Settings) -> String) { manualLrclibStatus = text(settings) }
+    func showSavedToast(_ text: String) {}
+    func applyLyricsSupplements(track: TrackSnapshot, base: LyricsResult, bypassCache: Bool) async -> LyricsResult {
+        aiLyricsGenerating = true
+        try? await Task.sleep(nanoseconds: supplementDelay)
+        guard !Task.isCancelled else { return base }
+        aiLyricsGenerating = false
+        var translated = base
+        for index in translated.lines.indices { translated.lines[index].translationText = "translated" }
+        return translated
+    }
     func publishFinalSupplementResult(_ result: LyricsResult) { lyricsResult = result }
     func errorMessageText(_ error: Error) -> (Settings) -> String { { _ in error.localizedDescription } }
     func setFailedStatus(_ message: (Settings) -> String) { status = .failed(message(settings)) }
@@ -140,6 +158,13 @@ import Foundation
         .init(trackKey: track.stableKey, result: LyricsResult(lines: lines, providerLabel: "", detail: "", karaoke: false, isrc: "USAAA2600001", spotifyTrackId: other),
               artworkURL: cover, resolvedIsrc: "USAAA2600001", resolvedSpotifyTrackId: other)
     }
+    static let translated = lines.map { line in
+        var copy = line
+        copy.translationText = "translated"
+        return copy
+    }
+    static let candidate = ManualLrclibCandidate(id: 1, trackName: "Song", artistName: "Artist", albumName: "", durationSeconds: 200, synced: true, plain: true,
+                                                 instrumental: false, isrc: "", score: 1)
     static func settle(_ model: Model) async {
         for _ in 0..<200 where model.loadTask != nil {
             await model.loadTask?.value
@@ -160,7 +185,7 @@ import Foundation
                 await settle(model)
             }
             check(model.lyricsRepository.loads == [track.stableKey], "\(name) loads its lyrics once, not \(model.lyricsRepository.loads.count) times")
-            check(model.status == .loaded && model.lyricsResult.lines == lines, "\(name) keeps its lyrics")
+            check(model.status == .loaded && model.lyricsResult.lines == translated, "\(name) keeps its lyrics")
             check(model.youtubeRepository.requests == 1, "\(name) asks for its video once, not \(model.youtubeRepository.requests) times")
             check(model.currentTrack?.artworkURL == cover, "\(name) keeps the cover that was found")
         }
@@ -185,6 +210,22 @@ import Foundation
         model.loadTask = Task { await model.runLyricsPipeline(track: manual, bypassCache: false, requestID: model.lyricsLoadRequestID) }
         await settle(model)
         check(model.currentTrack?.trackId == other && model.currentTrack?.isrc == "USAAA2600001", "A typed-in song takes the id that was found")
+        // A result chosen from the LRCLIB search fails while the song is still loading, or still being translated.
+        for (name, translating) in [("loading", false), ("translating", true)] {
+            let model = Model()
+            model.lyricsRepository.answer = answer
+            model.supplementDelay = 60_000_000
+            model.applySpotifyPlayback(update(TrackSnapshot(title: "Song", artist: "Artist", packageName: "com.spotify.client", mediaId: "spotify:track:\(played)")), loadLyricsIfNeeded: true)
+            while translating ? !model.aiLyricsGenerating : model.lyricsRepository.loads.isEmpty { await Task.yield() }
+            check(model.status == (translating ? .loaded : .loading), "The song is \(name)")
+            model.applyManualCandidate(candidate)
+            await settle(model)
+            check(model.status == .loaded && model.lyricsResult.lines == translated, "A failed LRCLIB choice lets a song finish that was \(name), not \(model.status)")
+            let loads = model.lyricsRepository.loads.count
+            model.applyManualCandidate(candidate)
+            await settle(model)
+            check(model.status == .loaded && model.lyricsResult.lines == translated && model.lyricsRepository.loads.count == loads, "A failed LRCLIB choice leaves finished lyrics alone")
+        }
         print("Lyrics loading flow regression: \(count) checks passed")
     }
 }
