@@ -136,6 +136,7 @@ prelude += r'''
         if force { pictureInPictureController.state.track = Track(durationMs: freshDuration) }
     }
     func updatePlaybackClockMode(foregroundActive: Bool) { clockForeground = foregroundActive }
+    func publishViewClocks(_ publishes: Bool) {}
 '''
 prelude += declaration(model, "func appWillResignActive()") + "\n"
 prelude += explicit + "\n}\n"

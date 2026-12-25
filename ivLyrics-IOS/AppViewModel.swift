@@ -9,7 +9,15 @@ import UIKit
 
 @MainActor
 final class PlaybackClock: ObservableObject {
-    @Published fileprivate(set) var nowPositionMs: Int64 = 0
+    let objectWillChange = ObservableObjectPublisher()
+    fileprivate(set) var nowPositionMs: Int64 = 0 {
+        willSet { if publishes { objectWillChange.send() } }
+    }
+    /// Off while the app is in the background: picture in picture reads the position on its own, and the views that
+    /// follow this clock are not on screen. Turning it on again publishes the position they missed.
+    fileprivate var publishes = true {
+        didSet { if publishes, !oldValue { objectWillChange.send() } }
+    }
 
     /// Never publishes. A view that should stop following the clock observes it in place of the
     /// live one, which keeps the view's identity and state.
@@ -164,6 +172,8 @@ final class PlaybackProgressClock: ObservableObject {
     private var trackPixelWidths: [UUID: CGFloat] = [:]
     private var publishedPositionMs: Int64?
     private var publishedDurationMs: Int64 = -1
+    /// Off while the app is in the background, like PlaybackClock.publishes.
+    fileprivate var publishes = true
 
     /// nil removes the track (it left the screen).
     func setTrackPixelWidth(_ pixels: CGFloat?, for id: UUID) {
@@ -171,7 +181,7 @@ final class PlaybackProgressClock: ObservableObject {
     }
 
     func update(positionMs: Int64, durationMs: Int64) {
-        guard self !== Self.frozen else { return }
+        guard self !== Self.frozen, publishes else { return }
         if let published = publishedPositionMs, durationMs == publishedDurationMs,
            !Self.changesOnScreen(from: published, to: positionMs, durationMs: durationMs,
                                  widestTrackPixels: trackPixelWidths.values.max()) {
@@ -1671,6 +1681,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func appDidBecomeActive() {
+        publishViewClocks(true)
         pictureInPictureController.applicationDidBecomeActive()
         spotifyUserPlaybackService.requestImmediatePlaybackRefresh()
         updatePlaybackClockMode(foregroundActive: true)
@@ -1716,6 +1727,8 @@ final class AppViewModel: ObservableObject {
     }
 
     func appWillResignActive() {
+        // Also the step between the background and the active app, whose views are visible again by then.
+        publishViewClocks(true)
         if pictureInPictureController.isEngaged {
             updatePictureInPictureState(force: true)
         }
@@ -1724,6 +1737,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func appDidEnterBackground() {
+        publishViewClocks(false)
         updatePlaybackClockMode(foregroundActive: false)
         pictureInPictureController.applicationDidEnterBackground()
         guard spotifyLivePolling else { return }
@@ -5584,6 +5598,12 @@ final class AppViewModel: ObservableObject {
         RunLoop.main.add(playbackTimer, forMode: .common)
         timer = playbackTimer
         #endif
+    }
+
+    private func publishViewClocks(_ publishes: Bool) {
+        playbackClock.publishes = publishes
+        playbackProgress.publishes = publishes
+        playbackProgress.update(positionMs: nowPositionMs, durationMs: durationMs)
     }
 
     private func updatePlaybackClockMode(foregroundActive: Bool? = nil) {
