@@ -2731,6 +2731,7 @@ actor LyricsRepository {
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        request.keepOutOfURLCache()
         let (data, _) = try await URLSession.shared.ivLyricsData(for: request)
         return String(data: data, encoding: .utf8) ?? ""
     }

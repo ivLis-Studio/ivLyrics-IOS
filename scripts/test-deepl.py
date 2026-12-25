@@ -8,9 +8,11 @@ SRC=ROOT/'ivLyrics-IOS'
 settings=(SRC/'AppSettings.swift').read_text()
 def section(start,end):
     return settings[settings.index(start):settings.index(end,settings.index(start))]
+utilities=(SRC/'Utilities.swift').read_text()
 helpers='''import Foundation
 extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
 struct HTTPStatusError: Error { let statusCode: Int; let message: String }
+// REQUEST
 enum PaxsenixAIProvider { static let baseURL="https://fixture.test", dashboardURL="https://fixture.test" }
 enum KeylessTranslationProviders { static let bingId="bing-translate", googleId="google-translate" }
 enum LocalAI { static let providerId="local-ai", label="Local AI" }
@@ -36,6 +38,7 @@ struct Snapshot {
 }
 '''.replace('// PROVIDERS',section('    static let providers:', '    static let allAIProviders:'))
 helpers=helpers.replace('// PROVIDER',section('    struct Provider:', '    struct AIProviderProfile:'))
+helpers=helpers.replace('// REQUEST',utilities[utilities.index('extension URLRequest {'):utilities.index('extension URLSession {')])
 helpers=helpers.replace('// GATES',section('        var hasKeylessTranslationProvider:', '        func selectingAIProvider('))
 checks=r'''
 import Foundation
@@ -81,6 +84,7 @@ final class FixtureProtocol: URLProtocol {
         check(result == ["", "T:one / T:two", "[Instrumental]", "♪", "(Intro)", "T:three", ""], "rows, markers, vocal parts")
         check(requests[0].url!.absoluteString == "https://api-free.deepl.com/v2/translate", "direct Free endpoint")
         check(requests[0].httpMethod == "POST" && requests[0].value(forHTTPHeaderField:"Authorization") == "DeepL-Auth-Key free:fx", "POST with header authentication")
+        check(requests[0].value(forHTTPHeaderField:"Cache-Control") == "no-store", "key kept out of the URL cache")
         check(bodies[0]["target_lang"] as? String == "ZH-HANT" && bodies[0]["preserve_formatting"] as? Bool == true, "language and formatting")
         check(DeepLTranslationProvider.targetLanguage("zh_CN") == "ZH-HANS", "simplified Chinese")
         check(DeepLTranslationProvider.targetLanguage("en") == "EN-US" && DeepLTranslationProvider.targetLanguage("pt") == "PT-PT", "regional targets")

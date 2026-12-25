@@ -56,6 +56,7 @@ enum DeepLTranslationProvider {
             request.httpBody = try JSONSerialization.data(withJSONObject: [
                 "text": batch, "target_lang": Self.targetLanguage(targetLanguage), "preserve_formatting": true
             ])
+            request.keepOutOfURLCache()
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw invalid("Invalid HTTP response") }
             guard (200..<300).contains(http.statusCode) else {

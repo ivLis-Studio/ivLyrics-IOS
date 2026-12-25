@@ -394,6 +394,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.keepOutOfURLCache()
         let data: Data
         let http: HTTPURLResponse
         do {
@@ -520,6 +521,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.keepOutOfURLCache()
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             return .temporarilyUnavailable
@@ -534,6 +536,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { return nil }
         if http.statusCode == 204 { return nil }
@@ -631,6 +634,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         request.timeoutInterval = 10
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
@@ -756,6 +760,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         request.timeoutInterval = 12
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = IvLyricsUtilities.encodeParams(params).data(using: .utf8)
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw failure("ivLyrics.SpotifyOAuth", code: -8, "error.spotify_web_api_authorization_failed")

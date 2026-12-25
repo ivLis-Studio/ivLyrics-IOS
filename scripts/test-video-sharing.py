@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ivLyrics-IOS"
 model = (SRC / "AppViewModel.swift").read_text()
 view = (SRC / "LyricsMetaMenuView.swift").read_text()
+utilities = (SRC / "Utilities.swift").read_text()
 
 
 def declaration(text, marker):
@@ -61,6 +62,7 @@ enum YouTubeVideoSelection {
     }
 }
 struct HTTPStatusError: Error { let statusCode: Int; let message: String }
+// REQUEST
 final class TestHTTP: URLProtocol, @unchecked Sendable {
     static var requests: [URLRequest] = []
     static var status = 200
@@ -89,6 +91,7 @@ struct Settings { var uiLang = "en"; func t(_ key: String) -> String { key } }
     var youtubePlayerReadiness = YouTubePlayerReadiness()
     var activeYouTubePlayerIdentity: YouTubePlayerIdentity?
 '''
+prelude = prelude.replace("// REQUEST", declaration(utilities, "extension URLRequest"))
 prelude += declaration(model, "@Published private(set) var youtubeInfo:").replace("@Published private(set) ", "") + "\n"
 prelude += declaration(model, "    var currentYouTubePlayerSelection:") + "\n"
 prelude += declaration(model, "    func registerYouTubePlayer(") + "\n"
@@ -211,6 +214,7 @@ checks = r'''
         let request = TestHTTP.requests.last!
         check(request.url!.absoluteString == "https://lyrics.api.ivl.is/lyrics/youtube/community" && request.httpMethod == "POST", "Use established community submit endpoint")
         check(request.value(forHTTPHeaderField: "Authorization") == "Bearer offline-test-token", "Use the captured Discord session")
+        check(request.value(forHTTPHeaderField: "Cache-Control") == "no-store", "Keep the login token out of the URL cache")
         check(request.value(forHTTPHeaderField: "Accept-Language") == "ko", "Preserve app language")
         // URLSession may transform an upload body into a stream for URLProtocol.
         let body: Data

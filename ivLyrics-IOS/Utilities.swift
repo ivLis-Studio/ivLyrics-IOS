@@ -539,6 +539,16 @@ final class ProviderKeyRedirectDelegate: NSObject, URLSessionTaskDelegate, Senda
     }
 }
 
+extension URLRequest {
+    /// For requests that carry a key, token or login. URLCache writes every exchange to disk in clear text, POSTs
+    /// included, with the URL, all headers and both bodies. Only a no-store directive on the request prevents that,
+    /// cachePolicy does not. An exchange stored without it is removed (only a GET request finds the entry).
+    mutating func keepOutOfURLCache() {
+        if let url { URLCache.shared.removeCachedResponse(for: URLRequest(url: url)) }
+        setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    }
+}
+
 extension URLSession {
     func ivLyricsData(for request: URLRequest, acceptedStatus: Range<Int> = 200..<300,
                       delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, HTTPURLResponse) {

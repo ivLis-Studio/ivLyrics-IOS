@@ -3165,6 +3165,7 @@ actor AiLyricsRepository {
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request, delegate: ProviderKeyRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else {
             throw HTTPStatusError(statusCode: 0, message: "Invalid HTTP response")
@@ -3183,6 +3184,7 @@ actor AiLyricsRepository {
         var request = URLRequest(url: url, timeoutInterval: 70)
         request.httpMethod = "GET"
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request, delegate: ProviderKeyRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else {
             throw HTTPStatusError(statusCode: 0, message: "Invalid HTTP response")
@@ -3208,6 +3210,7 @@ actor AiLyricsRepository {
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        request.keepOutOfURLCache()
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request, delegate: ProviderKeyRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else {

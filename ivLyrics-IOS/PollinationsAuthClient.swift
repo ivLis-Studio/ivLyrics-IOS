@@ -146,6 +146,7 @@ final class PollinationsAuthClient: Sendable {
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        request.keepOutOfURLCache()
         let (data, response) = try await URLSession.shared.data(for: request, delegate: nil)
         guard let http = response as? HTTPURLResponse else {
             throw HTTPStatusError(statusCode: 0, message: "Invalid HTTP response")

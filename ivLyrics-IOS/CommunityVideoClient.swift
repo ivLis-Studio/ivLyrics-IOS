@@ -58,6 +58,7 @@ final class CommunityVideoClient: Sendable {
         request.setValue("https://xpui.app.spotify.com/", forHTTPHeaderField: "Referer")
         request.setValue("ios", forHTTPHeaderField: "X-ivLyrics-Client")
         request.setValue(language, forHTTPHeaderField: "Accept-Language")
+        request.keepOutOfURLCache()
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw HTTPStatusError(statusCode: 0, message: "Invalid HTTP response")

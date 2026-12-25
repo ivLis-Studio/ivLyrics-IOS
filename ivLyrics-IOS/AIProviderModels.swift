@@ -89,6 +89,7 @@ enum AIProviderModels {
                 request.setValue("Bearer \(configuration.apiKey)", forHTTPHeaderField: "Authorization")
             }
         }
+        request.keepOutOfURLCache()
         return request
     }
 
