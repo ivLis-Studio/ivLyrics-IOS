@@ -696,26 +696,32 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
         let missingCallback = failure("ivLyrics.SpotifyOAuth", code: -6, "error.spotify_web_api_authorization_failed")
         let sessionNotStarted = failure("ivLyrics.SpotifyOAuth", code: -7, "error.spotify_oauth_session_failed")
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { callbackURL, error in
+            // A session that cannot start may report it through start() and through its handler. Only the first
+            // result counts, and a late one must not touch the next sign-in.
+            var pending: CheckedContinuation<URL, Error>? = continuation
+            let finish = { (result: Result<URL, Error>) in
+                guard let continuation = pending else { return }
+                pending = nil
                 self.authenticationSession = nil
                 self.authenticationPresentationAnchor = nil
+                continuation.resume(with: result)
+            }
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { callbackURL, error in
                 if let error {
-                    continuation.resume(throwing: error)
+                    finish(.failure(error))
                     return
                 }
                 guard let callbackURL else {
-                    continuation.resume(throwing: missingCallback)
+                    finish(.failure(missingCallback))
                     return
                 }
-                continuation.resume(returning: callbackURL)
+                finish(.success(callbackURL))
             }
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = false
             self.authenticationSession = session
             if !session.start() {
-                self.authenticationSession = nil
-                self.authenticationPresentationAnchor = nil
-                continuation.resume(throwing: sessionNotStarted)
+                finish(.failure(sessionNotStarted))
             }
         }
     }

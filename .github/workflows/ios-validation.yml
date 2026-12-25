@@ -68,6 +68,7 @@ on:
       - 'scripts/test-spotify-dj.py'
       - 'scripts/test-spotify-app-remote.py'
       - 'scripts/test-spotify-token-refresh.py'
+      - 'scripts/test-spotify-sign-in.py'
       - 'scripts/test-vinyl-artwork.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
@@ -166,6 +167,7 @@ on:
       - 'scripts/test-spotify-dj.py'
       - 'scripts/test-spotify-app-remote.py'
       - 'scripts/test-spotify-token-refresh.py'
+      - 'scripts/test-spotify-sign-in.py'
       - 'scripts/test-vinyl-artwork.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
@@ -267,6 +269,7 @@ jobs:
           python3 scripts/test-spotify-dj.py
           python3 scripts/test-spotify-app-remote.py
           python3 scripts/test-spotify-token-refresh.py
+          python3 scripts/test-spotify-sign-in.py
           python3 scripts/test-vinyl-artwork.py
           python3 scripts/test-sync-load-reuse.py
           python3 scripts/test-lyrics-loading-flow.py
