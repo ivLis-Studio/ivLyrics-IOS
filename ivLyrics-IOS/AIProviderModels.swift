@@ -37,7 +37,7 @@ enum AIProviderModels {
         for _ in 0..<100 {
             try Task.checkCancellation()
             let request = try request(configuration, cursor: cursor)
-            let (data, _) = try await session.ivLyricsData(for: request)
+            let (data, _) = try await session.ivLyricsData(for: request, delegate: ProviderKeyRedirectDelegate.shared)
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw CocoaError(.fileReadCorruptFile)
             }

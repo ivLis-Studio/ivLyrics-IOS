@@ -521,9 +521,28 @@ struct HTTPStatusError: LocalizedError, Sendable {
     }
 }
 
+/// URLSession drops Authorization when a server redirects a request but copies every other header, so a provider
+/// key in x-api-key or x-goog-api-key would reach whatever host the redirect names.
+final class ProviderKeyRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = ProviderKeyRedirectDelegate()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        var redirected = request
+        let source = response.url, target = request.url
+        let downgraded = source?.scheme?.lowercased() == "https" && target?.scheme?.lowercased() != "https"
+        if downgraded || source?.host?.lowercased() != target?.host?.lowercased() {
+            redirected.setValue(nil, forHTTPHeaderField: "x-api-key")
+            redirected.setValue(nil, forHTTPHeaderField: "x-goog-api-key")
+        }
+        completionHandler(redirected)
+    }
+}
+
 extension URLSession {
-    func ivLyricsData(for request: URLRequest, acceptedStatus: Range<Int> = 200..<300) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await data(for: request, delegate: nil)
+    func ivLyricsData(for request: URLRequest, acceptedStatus: Range<Int> = 200..<300,
+                      delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else {
             throw HTTPStatusError(statusCode: 0, message: "Invalid HTTP response")
         }
