@@ -9,7 +9,8 @@ enum LocalAI {
     /// A product name like "Google Translate": never localized.
     static let label = "Local AI"
 
-    static let modelBaseURL = "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/"
+    /// One published state of the model. A file that is replaced there later is neither offered nor accepted.
+    static let modelBaseURL = "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/"
 
     /// Quality tiers chosen with the three-step slider. One model file per tier.
     enum Tier: String, CaseIterable, Identifiable, Sendable {
@@ -36,6 +37,15 @@ enum LocalAI {
             case .light: return 1_133_080_448
             case .medium: return 1_474_785_120
             case .high: return 1_908_528_192
+            }
+        }
+
+        /// SHA-256 of the published file.
+        var sha256: String {
+            switch self {
+            case .light: return "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699"
+            case .medium: return "d98fe604dec1f28f58f80d7d560f7177e584d3b8e5835862687660e5ff97cb40"
+            case .high: return "5c3fe0b1408a5ceb0143184ef247b11b579c525f4b02b060e6c851bb76fef1a4"
             }
         }
 

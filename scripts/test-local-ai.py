@@ -103,6 +103,7 @@ helpers = helpers.replace("// GATES", section(settings, "        var hasKeylessT
 HY_MT2_TEMPLATE = "{% if messages[0]['role'] == 'system' %}{% set loop_messages = messages[1:] %}{% set system_message = messages[0]['content'] %}<｜hy_begin▁of▁sentence｜>{{ system_message }}<｜hy_place▁holder▁no▁3｜>{% else %}{% set loop_messages = messages %}<｜hy_begin▁of▁sentence｜>{% endif %}{% for message in loop_messages %}{% if message['role'] == 'user' %}<｜hy_User｜>{{ message['content'] }}{% elif message['role'] == 'assistant' %}<｜hy_Assistant｜>{{ message['content'] }}<｜hy_place▁holder▁no▁2｜>{% endif %}{% endfor %}{% if add_generation_prompt %}<｜hy_Assistant｜>{% else %}<｜hy_place▁holder▁no▁8｜>{% endif %}"
 
 checks = r'''
+import CryptoKit
 import Foundation
 
 final class Recorder: @unchecked Sendable {
@@ -311,7 +312,11 @@ struct Regression {
         check(LocalAI.Tier.mobileDefault == .light, "mobile default is Local Light")
         check(LocalAI.Tier.stored(nil) == .light && LocalAI.Tier.stored("bogus") == .light && LocalAI.Tier.stored(" HIGH ") == .high, "stored tier")
         check(LocalAI.Configuration().tier == .light, "default configuration uses Local Light")
-        let base = "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/"
+        // A fixed commit of the repository, so that a later one cannot change what is downloaded.
+        let base = "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/"
+        check(Set(LocalAI.Tier.allCases.map(\.sha256)).count == 3 && LocalAI.Tier.allCases.allSatisfy {
+            $0.sha256.count == 64 && $0.sha256.allSatisfy { "0123456789abcdef".contains($0) }
+        }, "a SHA-256 for every file")
         check(LocalAI.Tier.light.downloadURL.absoluteString == base + "Hy-MT2-1.8B-Q4_K_M.gguf" && LocalAI.Tier.light.byteCount == 1_133_080_448, "light file")
         check(LocalAI.Tier.medium.downloadURL.absoluteString == base + "Hy-MT2-1.8B-Q6_K.gguf" && LocalAI.Tier.medium.byteCount == 1_474_785_120, "medium file")
         check(LocalAI.Tier.high.downloadURL.absoluteString == base + "Hy-MT2-1.8B-Q8_0.gguf" && LocalAI.Tier.high.byteCount == 1_908_528_192, "high file")
@@ -694,7 +699,8 @@ struct Regression {
         }
         func download() async throws {
             try await LocalAIDownloader(configuration: fixtureSession())
-                .download(from: url, to: destination, partialURL: partial, expectedBytes: 64) { _, _ in }
+                .download(from: url, to: destination, partialURL: partial, expectedBytes: 64,
+                          sha256: SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()) { _, _ in }
         }
         func contents(_ file: URL) -> Data? { try? Data(contentsOf: file) }
 
@@ -741,9 +747,11 @@ struct Regression {
         check(!FileManager.default.fileExists(atPath: destination.path), "a short file is never marked ready")
 
         reset()
-        FixtureHTTP.handler = { _ in .init(status: 200, headers: ["Content-Length": "64"], body: Data(repeating: 1, count: 64)) }
-        await expectDownload(.invalidFile, "not a model file") { try await download() }
-        check(!FileManager.default.fileExists(atPath: destination.path) && !FileManager.default.fileExists(atPath: partial.path), "invalid file discarded")
+        var changed = payload
+        changed[40] ^= 1
+        FixtureHTTP.handler = { [changed] _ in .init(status: 200, headers: ["Content-Length": "64"], body: changed) }
+        await expectDownload(.invalidFile, "one bit differs from the published file") { try await download() }
+        check(!FileManager.default.fileExists(atPath: destination.path) && !FileManager.default.fileExists(atPath: partial.path), "another file is discarded")
 
         reset()
         try payload.prefix(20).write(to: partial)

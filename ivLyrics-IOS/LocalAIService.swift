@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One loaded model. Calls block; LocalAIService makes them one at a time on its engine queue.
@@ -599,7 +600,8 @@ actor LocalAIService {
         do {
             try prepareDirectory()
             try await downloader.download(from: tier.downloadURL, to: modelURL(for: tier),
-                                          partialURL: partialURL(for: tier), expectedBytes: tier.byteCount) { loaded, total in
+                                          partialURL: partialURL(for: tier), expectedBytes: tier.byteCount,
+                                          sha256: tier.sha256) { loaded, total in
                 Task { await self.downloadProgress(tier, loaded: loaded, total: total) }
             }
             state.downloadedTiers.insert(tier)
@@ -665,13 +667,14 @@ enum LocalAIDownloadError: LocalizedError, Equatable {
         case let .sizeMismatch(expected, actual):
             return "The downloaded file has \(actual) bytes instead of \(expected)."
         case .invalidFile:
-            return "The downloaded file is not a model file."
+            return "The downloaded file is not the published model."
         }
     }
 }
 
 /// Streams one file into "<name>.part", resumes with an HTTP Range request when a partial file
-/// exists, and moves it into place only after its size equals the expected byte count.
+/// exists, and moves it into place only after its size and its SHA-256 are the published ones: llama.cpp reads
+/// the file afterwards and trusts what it says about itself.
 final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     typealias Progress = @Sendable (_ loaded: Int64, _ total: Int64) -> Void
 
@@ -681,6 +684,7 @@ final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
         let destination: URL
         let partialURL: URL
         let expectedBytes: Int64
+        let sha256: String
         let progress: Progress
         var continuation: CheckedContinuation<Void, Error>?
         var task: URLSessionDataTask?
@@ -693,16 +697,16 @@ final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
         var cancelled = false
         var lastReport: TimeInterval = 0
 
-        init(url: URL, destination: URL, partialURL: URL, expectedBytes: Int64, progress: @escaping Progress) {
+        init(url: URL, destination: URL, partialURL: URL, expectedBytes: Int64, sha256: String, progress: @escaping Progress) {
             self.url = url
             self.destination = destination
             self.partialURL = partialURL
             self.expectedBytes = expectedBytes
+            self.sha256 = sha256
             self.progress = progress
         }
     }
 
-    private static let magic = Data("GGUF".utf8)
     private static let progressInterval: TimeInterval = 0.25
     private static let freeSpaceMargin: Int64 = 64 * 1024 * 1024
 
@@ -724,10 +728,10 @@ final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
         super.init()
     }
 
-    func download(from url: URL, to destination: URL, partialURL: URL, expectedBytes: Int64,
+    func download(from url: URL, to destination: URL, partialURL: URL, expectedBytes: Int64, sha256: String,
                   progress: @escaping Progress) async throws {
         let transfer = Transfer(url: url, destination: destination, partialURL: partialURL,
-                                expectedBytes: expectedBytes, progress: progress)
+                                expectedBytes: expectedBytes, sha256: sha256, progress: progress)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 queue.addOperation {
@@ -899,10 +903,7 @@ final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
             return
         }
         do {
-            let handle = try FileHandle(forReadingFrom: transfer.partialURL)
-            let header = try handle.read(upToCount: Self.magic.count) ?? Data()
-            try? handle.close()
-            guard header == Self.magic else {
+            guard try Self.sha256(of: transfer.partialURL) == transfer.sha256 else {
                 try? FileManager.default.removeItem(at: transfer.partialURL)
                 throw LocalAIDownloadError.invalidFile
             }
@@ -937,6 +938,19 @@ final class LocalAIDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
         guard force || now - transfer.lastReport >= Self.progressInterval else { return }
         transfer.lastReport = now
         transfer.progress(transfer.received, transfer.expectedBytes)
+    }
+
+    private static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        // A model is larger than the memory an app may use, so every part is released before the next.
+        while try autoreleasepool(invoking: {
+            guard let part = try handle.read(upToCount: 4 * 1024 * 1024), !part.isEmpty else { return false }
+            hash.update(data: part)
+            return true
+        }) {}
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private static func fileSize(_ url: URL) -> Int64 {
