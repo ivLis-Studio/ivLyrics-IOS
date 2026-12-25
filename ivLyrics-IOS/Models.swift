@@ -693,14 +693,13 @@ extension LyricsLine {
 }
 
 enum LyricsTextShaping {
+    /// Arabic letters join, and every right-to-left script has to be laid out as one text: units on their own are
+    /// placed from left to right, which writes the line backwards.
     static func requiresContinuousShaping(_ text: String) -> Bool {
         text.unicodeScalars.contains { scalar in
             let value = scalar.value
-            return (0x0600...0x06FF).contains(value)
-                || (0x0750...0x077F).contains(value)
-                || (0x0870...0x089F).contains(value)
-                || (0x08A0...0x08FF).contains(value)
-                || (0xFB50...0xFDFF).contains(value)
+            return (0x0590...0x08FF).contains(value)
+                || (0xFB1D...0xFDFF).contains(value)
                 || (0xFE70...0xFEFF).contains(value)
                 || (0x1EE00...0x1EEFF).contains(value)
         }
