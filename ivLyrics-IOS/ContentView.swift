@@ -7155,6 +7155,7 @@ struct SyllableKaraokeText: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.lyricsSegmentationLocale) private var lyricsSegmentationLocale
     @Environment(\.karaokeExpressiveMotion) private var karaokeExpressiveMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     var text: String
     var rubyText: String = ""
     var syllables: [LyricsLine.Syllable]
@@ -7223,7 +7224,7 @@ struct SyllableKaraokeText: View {
                     .modifier(LyricLineMotionModifier(kind: displayKind, active: active, nowMs: nowMs, textSize: bounceTextSize, rowSeed: effectRowSeed))
                     .accessibilityLabel(text)
             } else {
-                KaraokeSegmentFlowLayout(alignment: alignment, wraps: !singleLine) {
+                KaraokeSegmentFlowLayout(alignment: flowAlignment, wraps: !singleLine) {
                     ForEach(segments) { segment in
                         KaraokeSyllableSegmentView(
                             segment: segment,
@@ -7235,10 +7236,18 @@ struct SyllableKaraokeText: View {
                         )
                     }
                 }
+                // SwiftUI mirrors layouts while the app runs right to left, which writes these units backwards.
+                .environment(\.layoutDirection, .leftToRight)
                 .modifier(LyricLineMotionModifier(kind: hasInlineEffects ? "vocal" : displayKind, active: active, nowMs: nowMs, textSize: bounceTextSize, rowSeed: effectRowSeed))
                 .accessibilityLabel(text)
             }
         }
+    }
+
+    /// The units keep their order from left to right, so the side the app starts on is applied here.
+    private var flowAlignment: TextAlignment {
+        guard layoutDirection == .rightToLeft, alignment != .center else { return alignment }
+        return alignment == .leading ? .trailing : .leading
     }
 
     private func continuouslyShapedText(
