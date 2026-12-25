@@ -80,6 +80,21 @@ extension EnvironmentValues {
     }
 }
 
+/// A title or artist that fades into the next one, together with the cover.
+private struct FadingSongText<Content: View>: View {
+    let text: String
+    @ViewBuilder let content: (String) -> Content
+
+    var body: some View {
+        ZStack {
+            content(text)
+                .id(text)
+                .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.24), value: text)
+    }
+}
+
 private struct AndroidSlidingMetadataText: View {
     private static let edgeHoldSeconds = 1.05
     private static let minimumMoveSeconds = 1.8
@@ -751,22 +766,26 @@ struct ContentView: View {
                     .frame(height: artworkMetadataSpacing)
 
                 VStack(alignment: .leading, spacing: 7) {
-                    AndroidSlidingMetadataText(
-                        text: model.titleText.trimmed.isEmpty ? "ivLyrics" : model.titleText,
-                        typography: typography,
-                        slotId: AppSettings.typoMainTitle,
-                        baseSize: 28,
-                        color: .white
-                    )
-                    AndroidSlidingMetadataText(
-                        text: model.artistText.trimmed.isEmpty
-                            ? settings.t("status.waiting_spotify")
-                            : model.artistText,
-                        typography: typography,
-                        slotId: AppSettings.typoMainArtist,
-                        baseSize: 18,
-                        color: .white.opacity(190.0 / 255.0)
-                    )
+                    FadingSongText(text: model.titleText.trimmed.isEmpty ? "ivLyrics" : model.titleText) { title in
+                        AndroidSlidingMetadataText(
+                            text: title,
+                            typography: typography,
+                            slotId: AppSettings.typoMainTitle,
+                            baseSize: 28,
+                            color: .white
+                        )
+                    }
+                    FadingSongText(text: model.artistText.trimmed.isEmpty
+                        ? settings.t("status.waiting_spotify")
+                        : model.artistText) { artist in
+                        AndroidSlidingMetadataText(
+                            text: artist,
+                            typography: typography,
+                            slotId: AppSettings.typoMainArtist,
+                            baseSize: 18,
+                            color: .white.opacity(190.0 / 255.0)
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1578,22 +1597,30 @@ struct PlayerBackgroundView: View {
 
     @ViewBuilder
     private func backgroundFallback(background: AppSettings.BackgroundSettings, date: Date?) -> some View {
+        let artworkURL = background.mode == AppSettings.backgroundGradient ? model.currentTrack?.artworkURL : nil
         ZStack {
-            if background.mode == AppSettings.backgroundGradient, let url = model.currentTrack?.artworkURL {
-                MovingArtworkBlurLayer(
-                    url: url,
-                    blur: background.blur,
-                    opacity: 1,
-                    scale: background.reduceMotion ? 1 : 1.08,
-                    date: date,
-                    reduceMotion: background.reduceMotion
-                )
-                .ignoresSafeArea()
-                AndroidArtworkDimmingGradient(brightness: background.brightness)
-                    .ignoresSafeArea()
-            } else {
-                backgroundBase(background: background, date: date)
+            ZStack {
+                if let artworkURL {
+                    ZStack {
+                        MovingArtworkBlurLayer(
+                            url: artworkURL,
+                            blur: background.blur,
+                            opacity: 1,
+                            scale: background.reduceMotion ? 1 : 1.08,
+                            date: date,
+                            reduceMotion: background.reduceMotion
+                        )
+                        .ignoresSafeArea()
+                        AndroidArtworkDimmingGradient(brightness: background.brightness)
+                            .ignoresSafeArea()
+                    }
+                    .transition(.opacity)
+                } else {
+                    backgroundBase(background: background, date: date)
+                        .transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.52), value: artworkURL == nil)
             if background.mode != AppSettings.backgroundGradient {
                 Color.black.opacity(0.24).ignoresSafeArea()
             }
@@ -1768,17 +1795,13 @@ private struct MovingArtworkBlurLayer: View {
     var body: some View {
         GeometryReader { proxy in
             let transform = artworkTransform(size: proxy.size)
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color.clear
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .scaleEffect(transform.scale)
-            .offset(transform.offset)
-            .blur(radius: CGFloat(min(100, max(0, blur))) * 0.72)
-            .opacity(opacity)
-            .clipped()
+            CoverImage(url: url, contentMode: .fill, fadeSeconds: 0.52)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .scaleEffect(transform.scale)
+                .offset(transform.offset)
+                .blur(radius: CGFloat(min(100, max(0, blur))) * 0.72)
+                .opacity(opacity)
+                .clipped()
         }
     }
 
@@ -2575,15 +2598,19 @@ private struct LandscapePlayerPane: View {
                         .scaleEffect(controlsVisible ? 1 : 1.08)
                 }
                 VStack(spacing: 4) {
-                    Text(model.titleText.trimmed.isEmpty ? settings.t("label.no_current_track") : model.titleText)
-                        .font(typography.font(slotId: AppSettings.typoMainTitle, baseSize: 23))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(model.artistText.trimmed.isEmpty ? " " : model.artistText)
-                        .font(typography.font(slotId: AppSettings.typoMainArtist, baseSize: 15))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    FadingSongText(text: model.titleText.trimmed.isEmpty ? settings.t("label.no_current_track") : model.titleText) { title in
+                        Text(title)
+                            .font(typography.font(slotId: AppSettings.typoMainTitle, baseSize: 23))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    FadingSongText(text: model.artistText.trimmed.isEmpty ? " " : model.artistText) { artist in
+                        Text(artist)
+                            .font(typography.font(slotId: AppSettings.typoMainArtist, baseSize: 15))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
                 .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
                 .contentShape(Rectangle())
@@ -2630,16 +2657,9 @@ private struct LandscapeArtworkView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color(red: 34.0 / 255.0, green: 35.0 / 255.0, blue: 40.0 / 255.0))
-            if let url = model.currentTrack?.artworkURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color.clear
-                }
+            CoverPlaceholder(size: size, cornerRadius: 20)
+            CoverImage(url: model.currentTrack?.artworkURL)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
-            }
         }
         .frame(width: size, height: size)
         .clipped()
@@ -3024,16 +3044,9 @@ struct ArtworkView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(Color(red: 34.0 / 255.0, green: 35.0 / 255.0, blue: 40.0 / 255.0))
-            if let url = model.currentTrack?.artworkURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color.clear
-                }
+            CoverPlaceholder(size: size, cornerRadius: cornerRadius)
+            CoverImage(url: model.currentTrack?.artworkURL)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-            }
         }
         .frame(width: size, height: size)
         .clipped()

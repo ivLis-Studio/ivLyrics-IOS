@@ -70,6 +70,8 @@ on:
       - 'scripts/test-spotify-token-refresh.py'
       - 'scripts/test-spotify-sign-in.py'
       - 'scripts/test-vinyl-artwork.py'
+      - 'ivLyrics-IOS/CoverImage.swift'
+      - 'scripts/test-cover-image.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
       - 'ivLyrics-IOS/SetupViews.swift'
@@ -169,6 +171,8 @@ on:
       - 'scripts/test-spotify-token-refresh.py'
       - 'scripts/test-spotify-sign-in.py'
       - 'scripts/test-vinyl-artwork.py'
+      - 'ivLyrics-IOS/CoverImage.swift'
+      - 'scripts/test-cover-image.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
       - 'ivLyrics-IOS/SetupViews.swift'
@@ -271,6 +275,7 @@ jobs:
           python3 scripts/test-spotify-token-refresh.py
           python3 scripts/test-spotify-sign-in.py
           python3 scripts/test-vinyl-artwork.py
+          python3 scripts/test-cover-image.py
           python3 scripts/test-sync-load-reuse.py
           python3 scripts/test-lyrics-loading-flow.py
           python3 scripts/test-opendb-index.py
