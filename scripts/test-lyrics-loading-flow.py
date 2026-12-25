@@ -168,6 +168,14 @@ import Foundation
         let hydrated = Metadata().hydratedTrack(base: TrackSnapshot(title: "Song", artist: "Artist", packageName: "com.spotify.client", mediaId: "spotify:track:\(played)"), match: match)
         check(hydrated.trackId == played && hydrated.artworkURL == cover && hydrated.isrc == "USAAA2600001", "Song details keep the id that is playing")
 
+        // Tapping the title can open the album or the playlist.
+        let linked = Model()
+        linked.lyricsRepository.answer = answer
+        linked.applySpotifyPlayback(update(TrackSnapshot(title: "Song", artist: "Artist", packageName: "com.spotify.client", mediaId: "spotify:track:\(played)",
+                                                         albumURI: "spotify:album:\(other)", playbackContextURI: "spotify:playlist:\(other)")), loadLyricsIfNeeded: true)
+        await settle(linked)
+        check(linked.currentTrack?.albumURI == "spotify:album:\(other)" && linked.currentTrack?.playbackContextURI == "spotify:playlist:\(other)", "Loaded lyrics keep the album and playlist links")
+
         // Without a player the resolved id is the only one there is.
         let model = Model()
         model.lyricsRepository.answer = answer

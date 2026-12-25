@@ -4028,7 +4028,9 @@ final class AppViewModel: ObservableObject {
                     positionMs: latestTrack.positionNow(),
                     playbackSpeed: latestTrack.playbackSpeed,
                     playing: latestTrack.playing,
-                    artworkURL: loaded.artworkURL ?? latestTrack.artworkURL
+                    artworkURL: loaded.artworkURL ?? latestTrack.artworkURL,
+                    albumURI: latestTrack.albumURI,
+                    playbackContextURI: latestTrack.playbackContextURI
                 )
             }
             currentTrack = resolvedTrack
