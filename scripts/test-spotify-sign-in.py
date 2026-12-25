@@ -3,6 +3,7 @@
 
 A session that cannot start may say so through start(), through its handler, or through both, and a handler
 may answer twice. Each sign-in must end exactly once: a second result used to end the app.
+A session the app itself cancels may stay silent, which used to keep every later sign-in from opening.
 """
 from pathlib import Path
 import subprocess
@@ -30,6 +31,7 @@ protocol ASWebAuthenticationPresentationContextProviding: AnyObject {}
 final class ASWebAuthenticationSession: NSObject {
     enum Answer { case none, beforeReturning }
     nonisolated(unsafe) static var opened: [ASWebAuthenticationSession] = [], starts = true, answer = Answer.none
+    nonisolated(unsafe) static var reportsCancelling = true
     static let invalidWindow = ASWebAuthenticationSessionError(.presentationContextInvalid)
     weak var presentationContextProvider: ASWebAuthenticationPresentationContextProviding?
     var prefersEphemeralWebBrowserSession = true, cancelled = false
@@ -45,13 +47,14 @@ final class ASWebAuthenticationSession: NSObject {
     }
     func cancel() {
         cancelled = true
-        handler(nil, ASWebAuthenticationSessionError(.canceledLogin))
+        if Self.reportsCancelling { handler(nil, ASWebAuthenticationSessionError(.canceledLogin)) }
     }
 }
 @MainActor final class Service: ASWebAuthenticationPresentationContextProviding {
     let callbackScheme = "ivlyrics"
     var authenticationPresentationAnchor: ASPresentationAnchor?
     var authenticationSession: ASWebAuthenticationSession?
+    var finishAuthenticationSession: ((Result<URL, Error>) -> Void)?
     var authorizationTask: Task<Void, Error>?
     func failure(_ domain: String, code: Int, _ key: String) -> NSError { NSError(domain: domain, code: code) }
 // PRODUCTION
@@ -101,6 +104,18 @@ final class ASWebAuthenticationSession: NSObject {
         last.handler(answer, nil)
         last.handler(nil, Session.invalidWindow)
         check((try? await third.value.get()) == answer && service.authenticationSession == nil, "A finished sign-in keeps its first answer")
+
+        Session.reportsCancelling = false
+        let silent = Task { await result(service) }
+        while Session.opened.last === last { await Task.yield() }
+        service.cancelPendingAuthorization()
+        check(code(await silent.value) == ASWebAuthenticationSessionError.canceledLogin.rawValue, "A cancelled sign-in ends without an answer from the system")
+        check(service.authenticationSession == nil && service.finishAuthenticationSession == nil, "A cancelled sign-in makes room for the next one")
+        let cancelled = Session.opened.last!, next = Task { await result(service) }
+        while Session.opened.last === cancelled { await Task.yield() }
+        cancelled.handler(nil, Session.invalidWindow)
+        Session.opened.last!.handler(answer, nil)
+        check((try? await next.value.get()) == answer, "The next sign-in opens and finishes")
         print("Spotify sign-in regression: \(count) checks passed")
     }
 }

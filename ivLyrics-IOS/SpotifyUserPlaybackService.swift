@@ -197,6 +197,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
     }
     private var authenticationPresentationAnchor: ASPresentationAnchor?
     private var authenticationSession: ASWebAuthenticationSession?
+    private var finishAuthenticationSession: ((Result<URL, Error>) -> Void)?
     private var authorizationTask: Task<Void, Error>?
     private var authorizationClientId = ""
     private var queueUnavailableForAuthorization = false
@@ -267,6 +268,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
     }
 
     private func performAuthorization(clientId safeClientId: String) async throws {
+        try Task.checkCancellation()
         prepare(clientId: safeClientId)
         let verifier = Self.randomVerifier()
         let challenge = Self.codeChallenge(verifier)
@@ -308,8 +310,7 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
 
     func disconnect() {
         playbackRetryPolicy = SpotifyPlaybackRetryPolicy()
-        authorizationTask?.cancel()
-        authenticationSession?.cancel()
+        cancelPendingAuthorization()
         clearTokens()
         defaults.removeObject(forKey: clientIdKey)
         connected = false
@@ -319,6 +320,8 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
     func cancelPendingAuthorization() {
         authorizationTask?.cancel()
         authenticationSession?.cancel()
+        // The system does not always answer for a session the app itself cancels, and later sign-ins wait for it.
+        finishAuthenticationSession?(.failure(ASWebAuthenticationSessionError(.canceledLogin)))
     }
 
     func prepare(clientId: String) {
@@ -704,8 +707,10 @@ final class SpotifyUserPlaybackService: NSObject, ObservableObject, ASWebAuthent
                 pending = nil
                 self.authenticationSession = nil
                 self.authenticationPresentationAnchor = nil
+                self.finishAuthenticationSession = nil
                 continuation.resume(with: result)
             }
+            self.finishAuthenticationSession = finish
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { callbackURL, error in
                 if let error {
                     finish(.failure(error))
