@@ -44,8 +44,13 @@ actor Server {
         return files[name]!
     }
 }
+final class Files: @unchecked Sendable {
+    var values: [String: String] = [:]
+    func get(_ key: String) -> String { values[key] ?? "" }
+    func put(_ key: String, body: String) { values[key] = body }
+}
 actor Repository {
-    let defaults: UserDefaults
+    let defaults: UserDefaults, syncDataResponseCache = Files()
     let lrclibProviderId = "lrclib", openDbOrigin = "https://fixture.test", openDbRoot = "https://fixture.test/opendb"
     let openDbUnavailableRetryMs: Int64 = 5 * 60 * 1000
     init(defaults: UserDefaults) { self.defaults = defaults }
@@ -69,14 +74,14 @@ import Foundation
     }
     static func isrc(_ index: Int) -> String { String(format: "USAAA%07d", index) }
     static func json(_ object: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self) + "\n" }
-    /// Song 0 is in the base, song n is added by delta n and song 100 is removed by the last delta.
-    static func files(deltas: Int, current: Int) -> [String: String] {
+    /// Song 0 is in the base, song n is added by delta n and song 100 is removed by delta 2.
+    static func files(deltas: Int, current: Int, damaged: String = "") -> [String: String] {
         var files = ["base.json": json(["items": ["lrclib": [isrc(0), "us-aaa-00 00100"], "unison": [isrc(0)], "retired": [isrc(0)]]])]
         for day in 1...deltas {
-            files["delta-\(day).json"] = json(["add": ["lrclib": [isrc(day)]], "remove": day == deltas ? ["lrclib": [isrc(100)]] : [:]])
+            files["delta-\(day).json"] = json(["add": ["lrclib": [isrc(day)]], "remove": day == 2 ? ["lrclib": [isrc(100)]] : [:]])
         }
         files["delta-current.json"] = json(["add": ["lrclib": [isrc(current)]], "remove": [:]])
-        func entry(_ name: String) -> [String: Any] { ["url": "data/\(name)", "sha256": IvLyricsUtilities.sha256(files[name]!)] }
+        func entry(_ name: String) -> [String: Any] { ["url": "data/\(name)", "sha256": name == damaged ? "0123abcd" : IvLyricsUtilities.sha256(files[name]!)] }
         files["manifest.json"] = json(["schema": 1, "base": entry("base.json"), "deltas": (1...deltas).map { entry("delta-\($0).json") }, "current": entry("delta-current.json")])
         return files
     }
@@ -107,6 +112,33 @@ import Foundation
         check(!wanted, "Another provider isn't listed")
         var requested = await requests()
         check(requested.count == 24, "First use downloads the manifest and 23 files, then reuses them for six hours: \(requested.count)")
+
+        // The next day the current delta has become a finished one, and later only the current delta changes.
+        func expire() { UserDefaults(suiteName: suite)!.set(1.0, forKey: "sync_data_opendb_fetched_at_ms") }
+        await server.publish(files(deltas: 22, current: 51))
+        expire()
+        listed = await providers(repository, isrc(51))
+        requested = await requests()
+        check(listed == ["lrclib"] && requested == ["manifest.json", "delta-22.json", "delta-current.json"], "A new day downloads only its own files: \(requested)")
+        await server.publish(files(deltas: 22, current: 52))
+        await repository.clearOpenDbCache()
+        listed = await providers(repository, isrc(52))
+        requested = await requests()
+        check(listed == ["lrclib"] && requested == ["manifest.json", "delta-current.json"], "Reloading a song downloads only what may have changed: \(requested)")
+        for (song, expected) in [(0, ["lrclib", "unison"]), (21, ["lrclib"]), (22, ["lrclib"]), (51, []), (100, [])] as [(Int, Set<String>)] {
+            listed = await providers(repository, isrc(song))
+            check(listed == expected, "Stored files give the same list for song \(song): \(listed)")
+        }
+
+        // A file that isn't the one the manifest describes is used but never stored.
+        repository = Self.repository()
+        await server.publish(files(deltas: 2, current: 50, damaged: "base.json"))
+        _ = await providers(repository, isrc(0))
+        await repository.clearOpenDbCache()
+        listed = await providers(repository, isrc(0))
+        requested = await requests()
+        check(listed == ["lrclib", "unison"] && requested.filter { $0 == "base.json" }.count == 2 && requested.filter { $0 == "delta-1.json" }.count == 1,
+              "Only a file with the expected hash is kept: \(requested)")
 
         // The song is skipped while the list is loading.
         await server.publish(files(deltas: 3, current: 50))
@@ -145,12 +177,12 @@ import Foundation
         // Another window has refreshed the stored list.
         let window = Self.repository(keepingData: true)
         await server.publish(files(deltas: 3, current: 70))
-        UserDefaults(suiteName: suite)!.set(1.0, forKey: "sync_data_opendb_fetched_at_ms")
+        expire()
         listed = await providers(window, isrc(70))
         check(listed == ["lrclib"], "The other window has the new list")
         listed = await providers(repository, isrc(70))
         check(listed == ["lrclib"], "This window uses it")
-        UserDefaults(suiteName: suite)!.set(1.0, forKey: "sync_data_opendb_fetched_at_ms")
+        expire()
         let before = await requests().count
         listed = await providers(window, isrc(70))
         requested = await requests()

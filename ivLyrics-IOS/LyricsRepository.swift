@@ -1994,24 +1994,32 @@ actor LyricsRepository {
     private func refreshOpenDbProviderMap(manifest: [String: Any], log: (String) -> Void) async throws -> [String: Set<String>] {
         var providerMap: [String: Set<String>] = [:]
         if let base = manifest["base"] as? [String: Any] {
-            try await mergeOpenDbProviderFile(providerMap: &providerMap, relativeUrl: stringValue(base["url"]), delta: false)
+            try await mergeOpenDbProviderFile(providerMap: &providerMap, entry: base, delta: false)
         }
         if let deltas = manifest["deltas"] as? [[String: Any]] {
             for delta in deltas {
-                try await mergeOpenDbProviderFile(providerMap: &providerMap, relativeUrl: stringValue(delta["url"]), delta: true)
+                try await mergeOpenDbProviderFile(providerMap: &providerMap, entry: delta, delta: true)
             }
         }
         if let current = manifest["current"] as? [String: Any] {
-            try await mergeOpenDbProviderFile(providerMap: &providerMap, relativeUrl: stringValue(current["url"]), delta: true)
+            try await mergeOpenDbProviderFile(providerMap: &providerMap, entry: current, delta: true, keep: false)
         }
         log("sync-data opendb refreshed: lrclib=\(providerMap[lrclibProviderId]?.count ?? 0)")
         return providerMap
     }
 
-    private func mergeOpenDbProviderFile(providerMap: inout [String: Set<String>], relativeUrl: String, delta: Bool) async throws {
-        let url = resolveOpenDbUrl(relativeUrl)
+    private func mergeOpenDbProviderFile(providerMap: inout [String: Set<String>], entry: [String: Any], delta: Bool, keep: Bool = true) async throws {
+        let url = resolveOpenDbUrl(stringValue(entry["url"]))
         guard !url.isEmpty else { return }
-        let file = try jsonObject(try await get(url))
+        // The base and the finished days never change under their hash; only the current day is new every time.
+        let hash = stringValue(entry["sha256"]).lowercased()
+        let storageKey = "opendb-file|\(hash)"
+        var body = keep && !hash.isEmpty ? syncDataResponseCache.get(storageKey) : ""
+        if body.isEmpty {
+            body = try await get(url)
+            if keep, IvLyricsUtilities.sha256(body) == hash { syncDataResponseCache.put(storageKey, body: body) }
+        }
+        let file = try jsonObject(body)
         if delta {
             mergeOpenDbProviderObject(providerMap: &providerMap, source: file["add"] as? [String: Any], add: true)
             mergeOpenDbProviderObject(providerMap: &providerMap, source: file["remove"] as? [String: Any], add: false)
