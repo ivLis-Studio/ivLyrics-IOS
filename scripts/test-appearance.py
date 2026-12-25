@@ -139,6 +139,11 @@ assert 'scaleY(var(--stretch-y,1))' in video and "reportVideo('failed')" in vide
 assert 'videoVisible ? AppearancePolicy.videoDimOpacity' in view
 # The player background reads the fixed-artwork choice; per-track overrides stay as stored.
 assert "AppearancePolicy.artworkFixed(settings.effectiveBackgroundSettings(trackKey: model.currentTrackKey)," in view
+# The system's Reduce Motion stops the drift the same way as the app's own option.
+player_background = declaration(view, "struct PlayerBackgroundView: View")
+assert "@Environment(\\.accessibilityReduceMotion) var accessibilityReduceMotion" in player_background
+assert "if accessibilityReduceMotion { background.reduceMotion = true }" in declaration(player_background, "var effectiveBackground:")
+assert "guard !background.reduceMotion else { return false }" in declaration(view, "func backgroundShouldAnimate(")
 assert 'toggleRow("setting.artwork_fixed", descriptionKey: "setting.artwork_fixed_desc"' in view
 # What the video leaves uncovered is black while it shows; a covering video keeps the old fade.
 section = view[view.index("private struct YouTubeBackdropSection: View"):view.index("private func backgroundShouldAnimate(")]

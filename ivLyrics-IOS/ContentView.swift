@@ -1523,6 +1523,7 @@ private struct AndroidTransportButtonFace: View {
 struct PlayerBackgroundView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppViewModel
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     var isLandscape = false
 
     var body: some View {
@@ -1612,8 +1613,11 @@ struct PlayerBackgroundView: View {
 
     private var effectiveBackground: AppSettings.BackgroundSettings {
         _ = settings.backgroundSettingsRevision
-        return AppearancePolicy.artworkFixed(settings.effectiveBackgroundSettings(trackKey: model.currentTrackKey),
-                                             fixed: settings.backgroundArtworkFixed)
+        var background = AppearancePolicy.artworkFixed(settings.effectiveBackgroundSettings(trackKey: model.currentTrackKey),
+                                                       fixed: settings.backgroundArtworkFixed)
+        // Reduce Motion in the system settings holds the background still, like the app's own option.
+        if accessibilityReduceMotion { background.reduceMotion = true }
+        return background
     }
 }
 
