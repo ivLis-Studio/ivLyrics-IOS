@@ -1940,18 +1940,18 @@ private struct LyricsPageOverlay: View {
                     .contentShape(Rectangle())
                     .gesture(dismissDragGesture)
 
-                if let generation = model.lyricsGenerationStatus {
-                    LyricsGenerationLoadingPill(text: generation.text, failed: generation.failed)
-                        .padding(.top, 8)
-                        .padding(.horizontal, 24)
-                }
-
                 LyricsTimelineScrollView(
-                    topPadding: model.lyricsGenerationStatus == nil ? 16 : 10,
+                    topPadding: 16,
                     bottomPadding: safeAreaBottom + 28,
                     horizontalPadding: 24,
                     centerAnchorY: 0.42
                 )
+                // In a row of its own the status pushed the line being sung down when it came and back up when it went.
+                .overlay(alignment: .top) {
+                    LyricsGenerationStatusView()
+                        .padding(.top, 8)
+                        .padding(.horizontal, 24)
+                }
             }
             LyricsProviderAttribution()
                 .padding(.horizontal, 24)
@@ -2989,11 +2989,9 @@ private struct LandscapeLyricsPane: View {
                 .padding(.bottom, 10)
         }
         .overlay(alignment: .topTrailing) {
-            if let generation = model.lyricsGenerationStatus {
-                LyricsGenerationLoadingPill(text: generation.text, failed: generation.failed)
-                    .padding(.top, 8)
-                    .padding(.horizontal, 12)
-            }
+            LyricsGenerationStatusView()
+                .padding(.top, 8)
+                .padding(.horizontal, 12)
         }
         .overlay {
             if model.offersLyricsSearch && model.currentTrack?.hasUsableMetadata != true {
@@ -3002,6 +3000,22 @@ private struct LandscapeLyricsPane: View {
                     .padding(.horizontal, 16)
             }
         }
+    }
+}
+
+/// What is still being added to the lyrics, over their upper edge.
+private struct LyricsGenerationStatusView: View {
+    @EnvironmentObject private var model: AppViewModel
+
+    var body: some View {
+        let status = model.lyricsGenerationStatus
+        ZStack {
+            if let status {
+                LyricsGenerationLoadingPill(text: status.text, failed: status.failed)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.16), value: status == nil)
     }
 }
 
@@ -3028,7 +3042,9 @@ private struct LyricsGenerationLoadingPill: View {
         .padding(.horizontal, 12)
         .frame(height: 34)
         .background(
-            failed ? Color(red: 112.0 / 255.0, green: 26.0 / 255.0, blue: 34.0 / 255.0).opacity(0.84) : .black.opacity(0.34),
+            failed
+                ? Color(red: 112.0 / 255.0, green: 26.0 / 255.0, blue: 34.0 / 255.0).opacity(0.84)
+                : Color(red: 42.0 / 255.0, green: 44.0 / 255.0, blue: 52.0 / 255.0).opacity(0.85),
             in: Capsule()
         )
         .frame(maxWidth: .infinity, alignment: .leading)
