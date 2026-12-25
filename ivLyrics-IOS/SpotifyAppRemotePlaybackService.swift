@@ -15,6 +15,8 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
     private var configuredClientId = ""
     private var pendingFallback: (() -> Void)?
     private var attemptedStoredToken = false
+    /// Spotify was opened for a sign-in it has not answered yet.
+    private var authorizationPending = false
 
     @Published private(set) var connected = false
     @Published private(set) var connecting = false
@@ -41,7 +43,8 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
         spotifyAppMissing = true
         fallback()
 #else
-        guard !connecting else {
+        // Leaving Spotify without answering reports nothing back, so asking again opens it again.
+        guard !connecting || authorizationPending else {
             log("spotify app remote: connection already in progress")
             return
         }
@@ -75,6 +78,7 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
     func stop() {
         pendingFallback = nil
         attemptedStoredToken = false
+        authorizationPending = false
         connecting = false
         connected = false
         onConnectionChanged?(false)
@@ -106,7 +110,13 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
     func handleOpenURL(_ url: URL) -> Bool {
         guard let appRemote else { return false }
         guard let parameters = appRemote.authorizationParameters(from: url) else { return false }
+        // Any app or web page can open this address, so it counts only as the answer to a sign-in started here.
+        guard authorizationPending else {
+            log("spotify app remote: unexpected authorization callback ignored")
+            return false
+        }
         if let accessToken = parameters[SPTAppRemoteAccessTokenKey], !accessToken.isEmpty {
+            authorizationPending = false
             storedAccessToken = accessToken
             attemptedStoredToken = false
             appRemote.connectionParameters.accessToken = accessToken
@@ -117,6 +127,7 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
         }
         if let error = parameters[SPTAppRemoteErrorDescriptionKey], !error.isEmpty {
             log("spotify app remote auth failed: \(error)")
+            authorizationPending = false
             connecting = false
             runFallback()
             return true
@@ -240,6 +251,7 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
 
     private func authorize() {
         attemptedStoredToken = false
+        authorizationPending = true
         log("spotify app remote: authorization starting")
         appRemote?.authorizeAndPlayURI("") { [weak self] spotifyInstalled in
             let service = self
@@ -248,6 +260,7 @@ final class SpotifyAppRemotePlaybackService: NSObject, ObservableObject, SPTAppR
                 if !spotifyInstalled {
                     service.log("spotify app remote: Spotify app is not installed")
                     service.spotifyAppMissing = true
+                    service.authorizationPending = false
                     service.connecting = false
                     service.runFallback()
                 }

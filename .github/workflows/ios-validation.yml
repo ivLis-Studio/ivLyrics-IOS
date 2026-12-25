@@ -48,6 +48,7 @@ on:
       - 'scripts/test-pronunciation-first.py'
       - 'scripts/PronunciationFirstChecks.swift'
       - 'scripts/test-spotify-dj.py'
+      - 'scripts/test-spotify-app-remote.py'
       - 'scripts/test-vinyl-artwork.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
@@ -125,6 +126,7 @@ on:
       - 'scripts/test-pronunciation-first.py'
       - 'scripts/PronunciationFirstChecks.swift'
       - 'scripts/test-spotify-dj.py'
+      - 'scripts/test-spotify-app-remote.py'
       - 'scripts/test-vinyl-artwork.py'
       - 'scripts/LrclibPlaybackChecks.swift'
       - 'ivLyrics-IOS/Resources/Fonts/**'
@@ -219,6 +221,7 @@ jobs:
           python3 scripts/test-video-sharing.py
           python3 scripts/test-lyric-runtime-cache.py
           python3 scripts/test-spotify-dj.py
+          python3 scripts/test-spotify-app-remote.py
           python3 scripts/test-vinyl-artwork.py
           python3 scripts/test-sync-load-reuse.py
           python3 scripts/test-lrclib-playback.py
