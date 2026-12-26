@@ -204,7 +204,7 @@
   "validation": {
     "command": "python3 spotify-tweak/tools/check_host_hooks.py",
     "synthetic_scenarios": 10,
-    "assertions": 192,
+    "assertions": 193,
     "ios_arm64": "Xcode clang syntax-only validation passed; full package build handled separately"
   }
 }

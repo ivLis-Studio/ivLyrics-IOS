@@ -249,6 +249,7 @@ int main(int argc, const char **argv) {
         [lyricsRegion removeSubview:deepLyrics];
         state.track.URI = [NSURL URLWithString:@"spotify:episode:5RCOXpwf6rpZi6HGRACY3S"]; Changed(player, state);
         CHECK(ui.disconnects == 1 && !fullNative.hidden && !visible.hidden && hidden.hidden, "non-song disconnect restores all containers");
+        [player state]; Changed(player, state); CHECK(ui.disconnects == 1, "an episode disconnects once");
         NSUInteger previousSeeks = seekCalls; seekHandler(1000); CHECK(seekCalls == previousSeeks, "disconnected seek rejected");
         state = State(); player.fixtureState = state; Changed(player, state);
         state.duration = NAN; state.position = INFINITY; state.playbackSpeed = NAN; Changed(player, state);

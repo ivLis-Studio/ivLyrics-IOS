@@ -166,6 +166,7 @@ static void IVLPublish(id player, id state) {
         if (sequence < IVLDeliveredSequence) return;
         IVLDeliveredSequence = sequence;
         if (!snapshot) {
+            if (!IVLPlayerTrackID) return; // Already disconnected.
             IVLPlayer = nil;
             IVLPlayerTrackID = nil;
             IVLDurationSeconds = 0;
