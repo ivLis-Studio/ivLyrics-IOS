@@ -71,6 +71,10 @@ try check(result.lines[1].endTimeMs == 20250 && result.lines[2].endTimeMs == 202
 try check(result.lines[3].endTimeMs == 21000)
 try check(LocalLyricsStore.parse("[offset:-5000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 0)
 try check(LocalLyricsStore.parse("[offset:1000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 2000)
+try check(LocalLyricsStore.parse("Hello\n \t[offset:-500] \r\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 500)
+let started = Date()
+try rejects { _ = try LocalLyricsStore.parse(String(repeating: "\n", count: 200_000), durationMs: 0) }
+try check(Date().timeIntervalSince(started) < 5)
 try check(LocalLyricsStore.parse("[ti:Song]\nHello\rWorld", durationMs: 0).lines.count == 2)
 for text in ["", " \n", "[ti:Song]\n[ar:Artist]", "[00:01]\n[00:02] "] {
     try rejects { _ = try LocalLyricsStore.parse(text, durationMs: 0) }

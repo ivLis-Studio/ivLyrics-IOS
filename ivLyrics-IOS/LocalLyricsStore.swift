@@ -104,7 +104,8 @@ nonisolated struct LocalLyricsStore: Sendable {
     static func parse(_ text: String, durationMs: Int64) throws -> LyricsResult {
         let stamp = try NSRegularExpression(pattern: #"\[(\d{1,6}):([0-5]?\d)(?:[.,](\d{1,3}))?\]"#)
         let metadata = try NSRegularExpression(pattern: #"(?i)^\[(?:ar|al|ti|au|length|by|offset|re|ve):.*\]$"#)
-        let offsetRegex = try NSRegularExpression(pattern: #"(?im)^\s*\[offset:([+-]?\d{1,9})\]\s*$"#)
+        // Spaces of its own line alone: with \s, every blank line would look through all that follow.
+        let offsetRegex = try NSRegularExpression(pattern: #"(?im)^[^\S\r\n]*\[offset:([+-]?\d{1,9})\][^\S\r\n]*$"#)
         func group(_ match: NSTextCheckingResult, _ index: Int, _ source: String) -> String {
             guard let range = Range(match.range(at: index), in: source) else { return "" }
             return String(source[range])
