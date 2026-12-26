@@ -2,9 +2,9 @@
 """Send production requests that carry keys or tokens to a local HTTP server and check where those end up.
 
 Compiles the HTTP helpers of AiLyricsRepository.swift, the model list request, the Pollinations client and the
-Spotify token requests in a Foundation fixture. 127.0.0.1 and localhost are the same server under two host names,
-so a redirect between them leaves the host. The shared URLCache writes to a temporary directory, which must not
-contain a key afterwards.
+Spotify token and song requests in a Foundation fixture. 127.0.0.1 and localhost are the same server under two host
+names, so a redirect between them leaves the host. The shared URLCache writes to a temporary directory, which must
+not contain a key afterwards. Answers about songs are still kept for as long as Spotify allows, in memory.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -52,6 +52,12 @@ struct SpotifyTokens {
     func failure(_ domain: String, code: Int, _ key: String) -> NSError { NSError(domain: domain, code: code) }
 // SPOTIFY
 }
+actor SpotifyLookups {
+    let networkRequestTimeout: TimeInterval = 5
+    private var spotifyAnswers = BoundedLRUCache<String, (expiresAtMs: Int64, body: String)>(capacity: 32)
+    private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+// LOOKUPS
+}
 '''
 for marker, value in [
     ("STATUS", utilities[utilities.index("struct HTTPStatusError:"):]),
@@ -62,6 +68,7 @@ for marker, value in [
     ])),
     ("SPOTIFY", section(spotify, "    private func postTokenRequest(", "    private func saveTokenResponse(")
      + section(lyrics, "    private func postForm(", "    private func jsonObject(")),
+    ("LOOKUPS", section(lyrics, "    private func get(", "    private func isCancellationError(")),
 ]:
     fixtures = fixtures.replace("// " + marker, value.replace("private func", "func"))
 api = 'static let apiBaseURL = "https://gen.pollinations.ai"'
@@ -109,6 +116,11 @@ import Foundation
         let spotify = SpotifyTokens(tokenEndpoint: "\(server)/api/token")
         _ = try await spotify.postTokenRequest(["refresh_token": "SECRET-refresh"])
         _ = try await spotify.postForm("\(server)/api/client", params: [:], headers: ["Authorization": "Basic SECRET-client"])
+        let lookups = SpotifyLookups()
+        for answer in ["kept", "kept", "once", "once"] {
+            _ = try await lookups.get("\(server)/songs/\(answer)", headers: ["Authorization": "Bearer SECRET-song"])
+        }
+        _ = try await lookups.get("\(server)/songs/kept", headers: ["Authorization": "Bearer SECRET-song", "Accept-Language": "en"])
 
         // Stored after everything above, so once this is on disk the rest would be as well.
         _ = try await URLSession.shared.data(from: URL(string: "\(server)/api/without-credentials")!)
@@ -136,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
         body = b"data: text\n\n" if self.path.endswith("/stream") else b'{"data": [], "models": []}'
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
+        if self.path.startswith("/songs/"):
+            self.send_header("Cache-Control", "public, max-age=600" if self.path == "/songs/kept" else "private, max-age=0")
         self.end_headers()
         self.wfile.write(body)
 
@@ -150,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="ivlyrics-credentials-", ignore_cleanup_
     (directory / "PollinationsAuthClient.swift").write_text(pollinations)
     (directory / "Regression.swift").write_text(checks)
     executable = directory / "regression"
-    subprocess.run(["swiftc", str(directory / "Fixtures.swift"), str(SRC / "AIProviderModels.swift"),
+    subprocess.run(["swiftc", str(directory / "Fixtures.swift"), str(SRC / "BoundedLRUCache.swift"), str(SRC / "AIProviderModels.swift"),
                     str(SRC / "PerplexityAgentAPI.swift"), str(directory / "PollinationsAuthClient.swift"),
                     str(directory / "Regression.swift"), "-o", str(executable)], check=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -187,6 +201,8 @@ assert [path for host, path, key in redirected if host == "127.0.0.1" and key] =
 assert [path for host, path, key in redirected if host == "localhost"] == paths, "Every redirect is followed"
 leaked = [path for host, path, key in redirected if host == "localhost" and key]
 assert not leaked, f"API key sent to the host a redirect names: {leaked}"
+songs = [path for _, path, _ in received if path.startswith("/songs/")]
+assert songs == ["/songs/kept", "/songs/once", "/songs/once", "/songs/kept"], f"An answer is asked for again only when Spotify wants that, or in another language: {songs}"
 on_disk = sorted(set(re.findall(rb"SECRET-[\w-]+", stored)))
 assert not on_disk, f"Credentials in the URL cache on disk: {on_disk}"
 print(f"Provider credentials regression: {len(redirected)} redirected requests and {len(stored)} cached bytes checked")

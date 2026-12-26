@@ -73,6 +73,8 @@ actor LyricsRepository {
     // Songs with community sync by provider, read once per fetch. Every song looks itself up in thousands of ISRCs.
     private var openDbProviderMap: (fetchedAtMs: Double, isrcs: [String: Set<String>])?
     private var openDbRefresh: (id: UUID, task: Task<OpenDbRefresh, Error>)?
+    // Spotify's answers for as long as it lets them be kept. URLCache would write them to disk with the token.
+    private var spotifyAnswers = BoundedLRUCache<String, (expiresAtMs: Int64, body: String)>(capacity: 32)
     // lrc.red word timing: one generation at a time and at most four waiting.
     private static let maxPendingWordSyncs = 4
     private static let wordSyncRetryMs: Int64 = 10 * 60 * 1000
@@ -2740,12 +2742,28 @@ actor LyricsRepository {
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        let answerKey = headers["Authorization"] == nil ? "" : url + "|" + (headers["Accept-Language"] ?? "")
+        if !answerKey.isEmpty {
+            if let answer = spotifyAnswers.value(forKey: answerKey), answer.expiresAtMs > nowMs() { return answer.body }
+            request.keepOutOfURLCache()
+        }
         let (data, response) = try await URLSession.shared.ivLyricsData(for: request)
         if response.value(forHTTPHeaderField: "X-Sync-Metadata-Accepted") == "1",
            response.value(forHTTPHeaderField: "X-Cache")?.uppercased() != "HIT" {
             onSyncMetadataAccepted?()
         }
-        return String(data: data, encoding: .utf8) ?? ""
+        let body = String(data: data, encoding: .utf8) ?? ""
+        let freshMs = answerKey.isEmpty ? 0 : Self.freshnessMs(response)
+        if freshMs > 0 { spotifyAnswers.insert((nowMs() + freshMs, body), forKey: answerKey) }
+        return body
+    }
+
+    /// How long a response may be used again, by its Cache-Control and Age.
+    private static func freshnessMs(_ response: HTTPURLResponse) -> Int64 {
+        let control = (response.value(forHTTPHeaderField: "Cache-Control") ?? "").lowercased()
+        guard !control.contains("no-store"), !control.contains("no-cache"),
+              let maxAge = control.range(of: #"max-age=\d{1,9}"#, options: .regularExpression).flatMap({ Int64(control[$0].dropFirst(8)) }) else { return 0 }
+        return max(0, maxAge - (Int64(response.value(forHTTPHeaderField: "Age") ?? "") ?? 0)) * 1_000
     }
 
     private func isCancellationError(_ error: Error) -> Bool {
