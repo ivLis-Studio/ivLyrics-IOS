@@ -757,6 +757,8 @@ final class AppViewModel: ObservableObject {
     private var currentYouTubeBackgroundRequestKey = ""
     private var youTubeSelectionRevision = UUID()
     private var currentYouTubeBackgroundLoading = false
+    /// Whether loadTask looks the video up itself, as its last step, and takes the lookup with it when it is cancelled.
+    private var youTubeLookupBelongsToLoad = false
     private var currentTmiRequestKey = ""
     private var pendingResearchBypassCache: Bool?
     private var currentFuriganaKey = ""
@@ -2305,10 +2307,7 @@ final class AppViewModel: ObservableObject {
         guard let endpoint = LrclibEndpoint.normalized(value) else { return false }
         guard endpoint != settings.lrclibCustomEndpoint else { return true }
         cancelLyricsLoadTask()
-        manualTask?.cancel()
-        manualSearchRequestID = UUID()
-        manualCandidates = []
-        searchingManualCandidates = false
+        clearManualSearch()
         settings.setLrclibCustomEndpoint(endpoint)
         if currentTrack != nil { showLyricsLoadingPlaceholder() }
         Task { [weak self] in
@@ -2862,6 +2861,15 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    /// The results belong to the song they were searched for: choosing one saves it as that song's lyrics.
+    private func clearManualSearch() {
+        manualTask?.cancel()
+        manualSearchRequestID = UUID()
+        manualCandidates = []
+        searchingManualCandidates = false
+        setManualLrclibStatus { $0.t("lyrics.lrclib_search.ready") }
+    }
+
     func applyManualCandidate(_ candidate: ManualLrclibCandidate) {
 #if DEBUG
         if debugSettingsUIConsumesAction() { return }
@@ -2870,7 +2878,8 @@ final class AppViewModel: ObservableObject {
         let previousBase = baseLyricsResult
         let previousResult = lyricsResult
         let previousStatus = status
-        let interruptsLoad = status == .loading || aiLyricsGenerating
+        let previousAnnotations = culturalAnnotations
+        let interruptsLoad = loadTask != nil || status == .loading || aiLyricsGenerating
         cancelLyricsLoadTask()
         status = .loading
         lyricsLoadingProviderName = "LRCLIB"
@@ -2878,6 +2887,7 @@ final class AppViewModel: ObservableObject {
         let requestID = lyricsLoadRequestID
         loadTask = Task { [weak self] in
             guard let self else { return }
+            defer { finishLyricsLoad(requestID) }
             do {
                 let result = try await lyricsRepository.loadManualLrclibCandidate(track: track, selected: candidate, settings: settings.snapshot)
                 guard isLyricsLoadCurrent(requestID, trackKey: track.stableKey) else { return }
@@ -2894,13 +2904,14 @@ final class AppViewModel: ObservableObject {
                 setManualLrclibStatus { $0.t("lyrics.lrclib_search.loaded") }
                 showSavedToast(manualLrclibStatus)
                 appendLog("manual LRCLIB applied: id=\(candidate.id)")
-                await loadYouTubeIfNeeded(track: track, result: final)
+                await loadYouTubeIfNeeded(track: track, result: final, belongsToLoad: true)
             } catch {
                 guard isLyricsLoadCurrent(requestID, trackKey: track.stableKey) else { return }
                 let detail = error.localizedDescription.trimmed
                 let message = errorMessageText(error)
                 baseLyricsResult = previousBase
                 lyricsResult = previousResult
+                culturalAnnotations = previousAnnotations
                 lyricsLoadingProviderName = ""
                 setManualLrclibStatus { $0.tf("lyrics.lrclib_search.error_format", message($0)) }
                 status = previousStatus
@@ -4007,6 +4018,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func runLyricsPipeline(track: TrackSnapshot, bypassCache: Bool, requestID: UUID) async {
+        defer { finishLyricsLoad(requestID) }
         do {
             appendLog("ios input: manual TrackSnapshot -> Android-compatible lyrics pipeline")
             var spotifyUserAccessToken = ""
@@ -4077,7 +4089,7 @@ final class AppViewModel: ObservableObject {
             guard isLyricsLoadCurrent(requestID, trackKey: resolvedTrack.stableKey) else { return }
             publishFinalSupplementResult(finalResult)
             status = .loaded
-            await loadYouTubeIfNeeded(track: resolvedTrack, result: finalResult)
+            await loadYouTubeIfNeeded(track: resolvedTrack, result: finalResult, belongsToLoad: true)
         } catch {
             guard isLyricsLoadCurrent(requestID, trackKey: track.stableKey), let failedTrack = currentTrack else { return }
             lyricsLoadingProviderName = ""
@@ -4089,7 +4101,7 @@ final class AppViewModel: ObservableObject {
                 let finalResult = await applyLyricsSupplements(track: failedTrack, base: cachedBase, bypassCache: bypassCache)
                 guard isLyricsLoadCurrent(requestID, trackKey: failedTrack.stableKey) else { return }
                 publishFinalSupplementResult(finalResult)
-                await loadYouTubeIfNeeded(track: failedTrack, result: finalResult)
+                await loadYouTubeIfNeeded(track: failedTrack, result: finalResult, belongsToLoad: true)
                 return
             }
             requestMetadataTranslation(
@@ -4220,8 +4232,9 @@ final class AppViewModel: ObservableObject {
             // Spotify has no cover for a file on the device: keep the one its lyrics search found.
             incoming.artworkURL = currentTrack?.artworkURL
         }
-        inputTitle = incoming.title
-        inputArtist = incoming.artist
+        // The LRCLIB search uses these two. What is typed there stays until the song changes.
+        if changedTrack || inputTitle == currentTrack?.title { inputTitle = incoming.title }
+        if changedTrack || inputArtist == currentTrack?.artist { inputArtist = incoming.artist }
         inputAlbum = incoming.album
         inputSpotifyId = incoming.trackId
         inputIsrc = incoming.isrc
@@ -4245,10 +4258,11 @@ final class AppViewModel: ObservableObject {
         if videoOffsetMs != nextVideoOffsetMs {
             videoOffsetMs = nextVideoOffsetMs
         }
-        saveManualInputs()
+        saveManualInputs(title: incoming.title, artist: incoming.artist)
         if changedTrack {
             selectedRuleSourceLang = "auto"
             metadataTranslation = nil
+            clearManualSearch()
             resetYouTubeBackgroundForTrack()
             appendLog("spotify live track: \(incoming.title) / \(incoming.artist)" + (playback.deviceName.isEmpty ? "" : " / \(playback.deviceName)"))
             cancelLyricsLoadTask()
@@ -4439,6 +4453,7 @@ final class AppViewModel: ObservableObject {
         let requestID = lyricsLoadRequestID
         loadTask = Task { [weak self] in
             guard let self else { return }
+            defer { finishLyricsLoad(requestID) }
             guard isLyricsLoadCurrent(requestID, trackKey: track.stableKey) else { return }
             self.lyricsResult = base
             self.resetCurrentFurigana()
@@ -4456,7 +4471,7 @@ final class AppViewModel: ObservableObject {
             self.appendLog(self.settings.t(snapshot.enabled ? "status.ai_applied" : "status.ai_disabled"))
             if self.currentYouTubeBackgroundRequestKey.isEmpty {
                 // The load this replaced asks for the video last, so it may not have got there.
-                await self.loadYouTubeIfNeeded(track: track, result: finalResult)
+                await self.loadYouTubeIfNeeded(track: track, result: finalResult, belongsToLoad: true)
             }
         }
     }
@@ -4988,6 +5003,11 @@ final class AppViewModel: ObservableObject {
         lyricsLoadRequestID = UUID()
         loadTask?.cancel()
         loadTask = nil
+        if youTubeLookupBelongsToLoad, currentYouTubeBackgroundLoading {
+            // The next load asks for the video again.
+            currentYouTubeBackgroundRequestKey = ""
+            currentYouTubeBackgroundLoading = false
+        }
         culturalAnnotationTask?.cancel()
         culturalAnnotationTask = nil
         culturalAnnotationRequestKey = ""
@@ -5003,6 +5023,11 @@ final class AppViewModel: ObservableObject {
         resetLyricsSupplementLoading()
         resetWordTiming()
         resetPronunciationTiming()
+    }
+
+    /// loadTask is set only while a load has work left. A newer load has another request ID.
+    private func finishLyricsLoad(_ requestID: UUID) {
+        if lyricsLoadRequestID == requestID { loadTask = nil }
     }
 
     /// Requests lrc.red word timing for line-timed lrc.red lyrics shown because no enabled
@@ -5467,7 +5492,7 @@ final class AppViewModel: ObservableObject {
         )
     }
 
-    private func loadYouTubeIfNeeded(track: TrackSnapshot, result: LyricsResult) async {
+    private func loadYouTubeIfNeeded(track: TrackSnapshot, result: LyricsResult, belongsToLoad: Bool = false) async {
         settings.adoptTrackBackgroundSettings(from: TrackSnapshot.stableKey(spotifyTrackId: result.spotifyTrackId), to: track.stableKey)
         guard settings.effectiveBackgroundSettings(trackKey: track.stableKey).mode == AppSettings.backgroundVideo else {
             currentYouTubeBackgroundRequestKey = ""
@@ -5482,6 +5507,7 @@ final class AppViewModel: ObservableObject {
         }
         currentYouTubeBackgroundRequestKey = requestKey
         currentYouTubeBackgroundLoading = true
+        youTubeLookupBelongsToLoad = belongsToLoad
         youtubeInfo = nil
         do {
             let loaded = try await youtubeRepository.load(track: track, lyricsResult: result)
@@ -5492,7 +5518,7 @@ final class AppViewModel: ObservableObject {
             appendLogs(loaded.logs)
             appendLog("youtube background loaded: \(loaded.info.youtubeVideoId)" + (loaded.fromCache ? " / cache" : ""))
         } catch {
-            guard requestKey == currentYouTubeBackgroundRequestKey else { return }
+            guard !Task.isCancelled, requestKey == currentYouTubeBackgroundRequestKey else { return }
             currentYouTubeBackgroundLoading = false
             youtubeInfo = nil
             appendLog(error.localizedDescription)
@@ -5917,9 +5943,10 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private func saveManualInputs() {
-        saveManualInput(inputTitle, key: "manual_track_title")
-        saveManualInput(inputArtist, key: "manual_track_artist")
+    /// The title and artist fields can hold a search for other lyrics while a song plays.
+    private func saveManualInputs(title: String? = nil, artist: String? = nil) {
+        saveManualInput(title ?? inputTitle, key: "manual_track_title")
+        saveManualInput(artist ?? inputArtist, key: "manual_track_artist")
         saveManualInput(inputAlbum, key: "manual_track_album")
         saveManualInput(inputDuration, key: "manual_track_duration")
         saveManualInput(inputSpotifyId, key: "manual_track_spotify_id")
