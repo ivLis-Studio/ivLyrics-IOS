@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "ivLyrics-IOS"
 model = (SRC / "AppViewModel.swift").read_text()
 repository = (SRC / "LyricsRepository.swift").read_text()
+settings = (SRC / "AppSettings.swift").read_text()
 
 
 def declaration(source, marker):
@@ -51,7 +52,11 @@ fixtures = '''import Foundation
     func snapshotForTrack(_ key: String) -> Snapshot { snapshot }
     func trackSyncOffsetMs(_ key: String) -> Int { 0 }
     func trackVideoSyncOffsetMs(_ key: String) -> Int { 0 }
-    func effectiveBackgroundSettings(trackKey: String) -> Background { Background(mode: backgroundMode) }
+    var ownBackgrounds: [String: Background] = [:]
+    func trackBackgroundSettings(_ key: String) -> Background? { ownBackgrounds[key] }
+    func setTrackBackgroundSettings(_ key: String, _ settings: Background?) { ownBackgrounds[key] = settings }
+    func effectiveBackgroundSettings(trackKey: String) -> Background { ownBackgrounds[trackKey] ?? Background(mode: backgroundMode) }
+// SETTINGS
     func t(_ key: String) -> String { key }
     func tf(_ key: String, _ argument: String) -> String { key }
 }
@@ -142,7 +147,7 @@ enum LyricsRepository {
 struct Metadata {
 // METADATA
 }
-'''.replace("// FLOW", flow).replace("// METADATA", metadata)
+'''.replace("// FLOW", flow).replace("// METADATA", metadata).replace("// SETTINGS", declaration(settings, "    func adoptTrackBackgroundSettings("))
 checks = r'''
 import Foundation
 @main @MainActor struct Regression {
@@ -190,6 +195,14 @@ import Foundation
             check(model.status == .loaded && model.lyricsResult.lines == translated, "\(name) keeps its lyrics")
             check(model.youtubeRepository.requests == 1, "\(name) asks for its video once, not \(model.youtubeRepository.requests) times")
             check(model.currentTrack?.artworkURL == cover, "\(name) keeps the cover that was found")
+
+            // Its own background was saved under the other id when the song still took that one.
+            let own = Model()
+            own.lyricsRepository.answer = answer
+            own.settings.ownBackgrounds = [TrackSnapshot.stableKey(spotifyTrackId: other): .init(mode: "solid")]
+            own.applySpotifyPlayback(update(track), loadLyricsIfNeeded: true)
+            await settle(own)
+            check(own.settings.ownBackgrounds[track.stableKey]?.mode == "solid" && own.youtubeInfo == nil, "\(name) keeps its own background")
         }
         let match = Metadata.SpotifyTrackMatch(spotifyId: other, title: "Song", artist: "Artist", album: "Album", isrc: "USAAA2600001", durationMs: 200_000, artworkURL: cover)
         let hydrated = Metadata().hydratedTrack(base: TrackSnapshot(title: "Song", artist: "Artist", packageName: "com.spotify.client", mediaId: "spotify:track:\(played)"), match: match)

@@ -181,7 +181,12 @@ struct TrackSnapshot: Equatable, Hashable, Sendable {
         // A searched song learns its length from its lyrics; that must not make it another track.
         stableKey = trackId.isEmpty
             ? "\(Self.normalizeForKey(title))|\(Self.normalizeForKey(artist))|\(isLocalTimeline ? 0 : durationMs)"
-            : "spotify:\(trackId)"
+            : Self.stableKey(spotifyTrackId: trackId)
+    }
+
+    /// The stable key of a song with this Spotify id, empty without one.
+    static func stableKey(spotifyTrackId: String) -> String {
+        spotifyTrackId.isEmpty ? "" : "spotify:\(spotifyTrackId)"
     }
 
     /// A song opened from lyrics search, without Spotify. It plays on the app's own timer.

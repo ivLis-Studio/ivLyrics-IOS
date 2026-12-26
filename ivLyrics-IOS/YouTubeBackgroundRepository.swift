@@ -14,7 +14,9 @@ actor YouTubeBackgroundRepository {
     }
 
     func load(track: TrackSnapshot, lyricsResult: LyricsResult) async throws -> LoadedVideo {
-        if let selected = selectedVideo(trackKey: track.stableKey) {
+        // Until 2.0.28 the video of a song with a second Spotify id was saved under that one (AppSettings.adoptTrackBackgroundSettings).
+        if let selected = selectedVideo(trackKey: track.stableKey)
+            ?? selectedVideo(trackKey: TrackSnapshot.stableKey(spotifyTrackId: lyricsResult.spotifyTrackId)) {
             return LoadedVideo(info: selected, fromCache: true, logs: ["youtube background: track selection"])
         }
         let isrc = IvLyricsUtilities.firstNonEmpty(lyricsResult.isrc, track.isrc)

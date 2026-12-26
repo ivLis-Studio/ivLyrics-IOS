@@ -1048,6 +1048,14 @@ final class AppSettings: ObservableObject {
         setTrackBackgroundSettings(trackKey, nil)
     }
 
+    /// Until 2.0.28 a song that Spotify plays under another id took the id its lyrics were found with, and its own
+    /// background was saved under that one. The id the song keeps now gets it as well.
+    func adoptTrackBackgroundSettings(from earlier: String, to trackKey: String) {
+        guard !earlier.isEmpty, earlier != trackKey, trackBackgroundSettings(trackKey) == nil,
+              let settings = trackBackgroundSettings(earlier) else { return }
+        setTrackBackgroundSettings(trackKey, settings)
+    }
+
     func globalSyncOffsetMs() -> Int {
         min(10_000, max(-10_000, defaults.integer(forKey: "global_sync_offset_ms")))
     }

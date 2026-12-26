@@ -619,6 +619,7 @@ private struct TrackBackgroundTab: View {
                         settings.setTrackBackgroundSettings(model.currentTrackKey, settings.globalBackgroundSettings)
                     } else {
                         settings.clearTrackBackgroundSettings(model.currentTrackKey)
+                        settings.clearTrackBackgroundSettings(model.lyricsTrackKey)
                     }
                     model.refreshBackgroundForCurrentTrack()
                 }), identifier: "settings.toggle.track_background")

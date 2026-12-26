@@ -17,6 +17,7 @@ struct CommunityVideoSubmission: Encodable, Equatable, Sendable {
     static func capture(
         track: TrackSnapshot,
         lyricsISRC: String,
+        lyricsTrackId: String,
         video: YouTubeVideoInfo,
         firstLyricTimeMs: Int64?,
         videoOffsetMs: Int
@@ -27,12 +28,14 @@ struct CommunityVideoSubmission: Encodable, Equatable, Sendable {
               YouTubeVideoSelection.extractId(video.youtubeVideoId) == video.youtubeVideoId else { return nil }
         let videoISRC = TrackSnapshot.normalizeIsrc(video.isrc)
         guard videoISRC.isEmpty || videoISRC == isrc else { return nil }
-        guard video.spotifyTrackId.isEmpty || track.trackId.isEmpty || video.spotifyTrackId == track.trackId else { return nil }
+        // The video was looked up under the id the lyrics were found with, which can differ from the one Spotify plays.
+        let trackId = IvLyricsUtilities.firstNonEmpty(lyricsTrackId, track.trackId)
+        guard video.spotifyTrackId.isEmpty || trackId.isEmpty || [trackId, track.trackId].contains(video.spotifyTrackId) else { return nil }
         let base = video.hasCaptionStartTime && !video.isAutoMatchedUnknownCaptionStart
             ? video.captionStartTimeSeconds : Double(firstLyricTimeMs) / 1000
         let startTime = base + Double(videoOffsetMs) / 1000
         guard base.isFinite, startTime.isFinite, (0...86_400).contains(startTime) else { return nil }
-        return Self(isrc: isrc, trackId: track.trackId, title: track.title, artist: track.artist,
+        return Self(isrc: isrc, trackId: trackId, title: track.title, artist: track.artist,
                     album: track.album, videoId: video.youtubeVideoId,
                     videoTitle: video.youtubeTitle, startTime: startTime)
     }

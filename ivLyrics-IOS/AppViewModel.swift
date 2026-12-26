@@ -1177,6 +1177,11 @@ final class AppViewModel: ObservableObject {
         currentTrack?.stableKey ?? ""
     }
 
+    /// The key of the Spotify id the lyrics were found with. A few songs play under another one, and so do files on the device.
+    var lyricsTrackKey: String {
+        TrackSnapshot.stableKey(spotifyTrackId: lyricsResult.spotifyTrackId)
+    }
+
     var adjustedPositionMs: Int64 {
         let adjusted = nowPositionMs
             + spotifyDJLyricsOffsetMs
@@ -3823,7 +3828,9 @@ final class AppViewModel: ObservableObject {
             return
         }
 #endif
+        let lyricsKey = lyricsTrackKey
         await youtubeRepository.selectVideo(info, trackKey: trackKey)
+        if info == nil { await youtubeRepository.selectVideo(nil, trackKey: lyricsKey) }
         guard currentTrackKey == trackKey else { return }
         youTubeSelectionRevision = UUID()
         if info == nil, let track = currentTrack {
@@ -3860,7 +3867,7 @@ final class AppViewModel: ObservableObject {
             line.isTimed || line.vocalParts.contains { $0.startTimeMs >= 0 }
         }
         return CommunityVideoSubmission.capture(
-            track: track, lyricsISRC: lyricsResult.isrc, video: video,
+            track: track, lyricsISRC: lyricsResult.isrc, lyricsTrackId: lyricsResult.spotifyTrackId, video: video,
             firstLyricTimeMs: hasTimedLyrics ? firstLyricTimeMs : nil,
             videoOffsetMs: videoOffsetMs
         )
@@ -5461,6 +5468,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func loadYouTubeIfNeeded(track: TrackSnapshot, result: LyricsResult) async {
+        settings.adoptTrackBackgroundSettings(from: TrackSnapshot.stableKey(spotifyTrackId: result.spotifyTrackId), to: track.stableKey)
         guard settings.effectiveBackgroundSettings(trackKey: track.stableKey).mode == AppSettings.backgroundVideo else {
             currentYouTubeBackgroundRequestKey = ""
             currentYouTubeBackgroundLoading = false

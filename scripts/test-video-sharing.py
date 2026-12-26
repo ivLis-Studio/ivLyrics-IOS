@@ -124,8 +124,8 @@ checks = r'''
     @MainActor static func main() async throws {
         let track = TrackSnapshot(), video = YouTubeVideoInfo()
         func capture(_ video: YouTubeVideoInfo, first: Int64? = 10_000, offset: Int = 0,
-                     track: TrackSnapshot = TrackSnapshot()) -> CommunityVideoSubmission? {
-            CommunityVideoSubmission.capture(track: track, lyricsISRC: "", video: video, firstLyricTimeMs: first, videoOffsetMs: offset)
+                     track: TrackSnapshot = TrackSnapshot(), lyricsTrackId: String = "") -> CommunityVideoSubmission? {
+            CommunityVideoSubmission.capture(track: track, lyricsISRC: "", lyricsTrackId: lyricsTrackId, video: video, firstLyricTimeMs: first, videoOffsetMs: offset)
         }
         let exact = capture(video, offset: 100)!
         check(exact.videoId == video.youtubeVideoId && exact.startTime == 12.6, "Capture applied ID and exact corrected caption time")
@@ -148,6 +148,10 @@ checks = r'''
         check(capture(bad) == nil, "Do not share a stale video's ISRC")
         bad = video; bad.spotifyTrackId = "spotify-track-B"
         check(capture(bad) == nil, "Do not share a stale track/video association")
+        check(capture(bad, lyricsTrackId: "spotify-track-B")?.trackId == "spotify-track-B", "A song Spotify plays under another ID shares the video of its lyrics")
+        check(capture(video, lyricsTrackId: "spotify-track-B")?.trackId == "spotify-track-B", "So does one with a video chosen by its address")
+        bad.spotifyTrackId = "spotify-track-C"
+        check(capture(bad, lyricsTrackId: "spotify-track-B") == nil, "Neither ID lets a third song's video through")
         var invalidTrack = track; invalidTrack.isrc = ""
         check(capture(video, track: invalidTrack) == nil, "Unknown song identity blocks sharing")
 
