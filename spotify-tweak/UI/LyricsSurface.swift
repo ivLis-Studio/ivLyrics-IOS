@@ -20,7 +20,9 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
     private var lastPaintedPosition: Double?
     private var timed = false
     private(set) var activeIndex: Int?
-    var clockRunning: Bool { displayLink != nil }
+    var clockRunning: Bool { displayLink?.isPaused == false }
+    // Hidden surfaces and lyrics without times have nothing that moves.
+    private var needsClock: Bool { !isHidden && timed }
 
     init(owner: IVLyricsSpotifyUI, compact: Bool, standalone: Bool) {
         self.owner = owner; self.compact = compact; self.standalone = standalone
@@ -127,6 +129,7 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
         if window != nil {
             let link = CADisplayLink(target: IVLDisplayLinkProxy(self), selector: #selector(IVLDisplayLinkProxy.tick))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 24)
+            link.isPaused = !needsClock
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
@@ -164,6 +167,7 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
             table.reloadData()
             table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
         }
+        displayLink?.isPaused = !needsClock
         updatePlayback()
     }
 

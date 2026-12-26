@@ -50,7 +50,8 @@ to a known track duration. The UI does not directly control Spotify playback.
 The card and full list show provider information, timed active lines, automatic
 scrolling, line-tap seek, and syllable progress colors without rebuilding lyric
 text or spacing. Manual scrolling pauses following for five seconds. Display
-clocks stop when surfaces leave a window. Korean and English interface labels are
+clocks stop when surfaces leave a window, and rest while a surface is hidden or its
+lyrics have no times. Korean and English interface labels are
 included; this is not a copy of the standalone app's complete settings or AI UI.
 
 The document picker accepts LRC and plain-text files. It captures the song when

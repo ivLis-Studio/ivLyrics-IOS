@@ -12,10 +12,11 @@ private actor FixtureProvider {
         if track.title == "Empty" { return nil }
         let words = ["A quiet moment", "The city wakes", "We follow the morning light", "One step at a time",
                      "Across the open sky", "Every color comes alive", "Keep this feeling close", "The road is ours tonight"]
+        let step: Int64 = track.title == "Plain" ? 0 : 2500
         let lines = (0..<24).map { index in
-            LyricsLine(startTimeMs: Int64(index * 2500), endTimeMs: Int64((index + 1) * 2500),
+            LyricsLine(startTimeMs: Int64(index) * step, endTimeMs: Int64(index + 1) * step,
                        text: words[index % words.count], syllables: track.title == "Line timed" ? [] : [
-                        .init(text: words[index % words.count], startTimeMs: Int64(index * 2500), endTimeMs: Int64((index + 1) * 2500))])
+                        .init(text: words[index % words.count], startTimeMs: Int64(index) * step, endTimeMs: Int64(index + 1) * step)])
         }
         return LyricsResult(lines: lines, providerLabel: "Offline fixture", detail: "Synthetic lyrics for UI testing",
                             karaoke: true, providerId: "fixture", syncType: "word")
@@ -97,6 +98,7 @@ private actor FixtureProvider {
             controller.view.layoutIfNeeded()
             check(cardHost.subviews.filter { $0 is IVLLyricsSurface }.count == 1, "Repeated attachment is idempotent")
             check(card.isHidden && !native.isHidden, "No-track state leaves native content untouched")
+            check(!card.clockRunning && !full.clockRunning, "Hidden surfaces need no clock")
             check(card.accessibilityIdentifier?.hasPrefix("ivlyrics.spotify.") == true, "Host can identify its module child")
             var readyEvents: [Bool] = []
             owner.onReadyChanged = { readyEvents.append($0) }
@@ -119,6 +121,9 @@ private actor FixtureProvider {
             full.tableView(full.table, didSelectRowAt: IndexPath(row: 1000, section: 0))
             check(recordedSeek == 7500, "Stale row selection is ignored safely")
             check(full.clockRunning, "Mounted surface runs its playback clock")
+            owner.updateStateJSON(state("Plain", position: 5000, playing: true))
+            try await wait { owner.hasTrackAndLyrics }
+            check(!full.isHidden && !full.clockRunning, "Lyrics without times need no clock")
             for (title, painted) in [("Line timed", "untouched"), ("Morning light", "A quiet moment")] {
                 owner.updateStateJSON(state(title, position: 100, playing: true))
                 try await wait { owner.hasTrackAndLyrics }
