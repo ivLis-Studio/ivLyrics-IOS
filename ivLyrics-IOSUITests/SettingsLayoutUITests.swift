@@ -580,6 +580,13 @@ final class SettingsLayoutUITests: XCTestCase {
         reveal(field, scrollID: "settings.scroll")
         XCTAssertEqual(field.value as? String, endpoint, "Reopening settings reads the saved endpoint")
         field.tap()
+        // The keyboard moves the field, and a press that is already on its way would meet a key.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        var place: CGRect?
+        wait(NSPredicate { _, _ in
+            defer { place = field.frame }
+            return field.isHittable && field.frame == place
+        }, on: field)
         field.press(forDuration: 1.1)
         let selectAll = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Select All", "전체 선택", "모두 선택"])).firstMatch
         XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "Clear the entire saved URL using the native text selection menu")
