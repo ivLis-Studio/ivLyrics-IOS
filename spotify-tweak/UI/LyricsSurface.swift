@@ -176,10 +176,11 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
             let changed = next != activeIndex || lastPaintedPosition == nil
             activeIndex = next
             for case let cell as IVLLyricCell in table.visibleCells {
-                guard let path = table.indexPath(for: cell), result.lines.indices.contains(path.row),
-                      changed || path.row == activeIndex else { continue }
-                cell.configure(result.lines[path.row], compact: compact, active: path.row == activeIndex,
-                               position: position, timed: timed)
+                guard let path = table.indexPath(for: cell), result.lines.indices.contains(path.row) else { continue }
+                let line = result.lines[path.row], active = path.row == activeIndex
+                // While a line is sung, only its word times change how it looks.
+                guard changed || active != cell.active || (active && !line.syllables.isEmpty) else { continue }
+                cell.configure(line, compact: compact, active: active, position: position, timed: timed)
             }
             lastPaintedPosition = position
         }
@@ -245,6 +246,7 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
 
 @MainActor final class IVLLyricCell: UITableViewCell {
     private let lyric = UILabel()
+    private(set) var active = false
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
@@ -264,6 +266,7 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(_ line: LyricsLine, compact: Bool, active: Bool, position: Double, timed: Bool) {
+        self.active = active
         let font = UIFontMetrics(forTextStyle: compact ? .title2 : .largeTitle)
             .scaledFont(for: .systemFont(ofSize: compact ? 23 : 31, weight: .bold))
         let base = UIColor.white.withAlphaComponent(active || !timed ? 1 : 0.40)

@@ -14,7 +14,7 @@ private actor FixtureProvider {
                      "Across the open sky", "Every color comes alive", "Keep this feeling close", "The road is ours tonight"]
         let lines = (0..<24).map { index in
             LyricsLine(startTimeMs: Int64(index * 2500), endTimeMs: Int64((index + 1) * 2500),
-                       text: words[index % words.count], syllables: [
+                       text: words[index % words.count], syllables: track.title == "Line timed" ? [] : [
                         .init(text: words[index % words.count], startTimeMs: Int64(index * 2500), endTimeMs: Int64((index + 1) * 2500))])
         }
         return LyricsResult(lines: lines, providerLabel: "Offline fixture", detail: "Synthetic lyrics for UI testing",
@@ -119,6 +119,19 @@ private actor FixtureProvider {
             full.tableView(full.table, didSelectRowAt: IndexPath(row: 1000, section: 0))
             check(recordedSeek == 7500, "Stale row selection is ignored safely")
             check(full.clockRunning, "Mounted surface runs its playback clock")
+            for (title, painted) in [("Line timed", "untouched"), ("Morning light", "A quiet moment")] {
+                owner.updateStateJSON(state(title, position: 100, playing: true))
+                try await wait { owner.hasTrackAndLyrics }
+                controller.view.layoutIfNeeded(); full.updatePlayback()
+                let cell = full.table.cellForRow(at: IndexPath(row: 0, section: 0)) as! IVLLyricCell
+                let label = descendants(cell).compactMap { $0 as? UILabel }.first!
+                label.text = "untouched"
+                try await Task.sleep(nanoseconds: 200_000_000)
+                check(label.text == painted, "While a line is sung, only word times paint it again: \(title)")
+                cell.configure(owner.result!.lines[0], compact: false, active: false, position: 0, timed: true)
+                try await Task.sleep(nanoseconds: 200_000_000)
+                check(cell.accessibilityTraits.contains(.selected), "A row prepared before its line began is marked: \(title)")
+            }
             owner.detachFromView(fullHost)
             check(!full.clockRunning, "Detached surface stops its clock")
             check(fullHost.subviews.count == 1 && fullNative.superview === fullHost,
