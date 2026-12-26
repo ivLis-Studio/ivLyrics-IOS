@@ -47,6 +47,10 @@ func wordSync(_ begin: String, _ end: String) throws -> [LyricsLine] {
     let body = #"{"id":"GBARL1901205","lyrics":{"timing":"word","lines":[{"text":"word","begin":\#(begin),"end":\#(end),"words":[[{"text":"word","begin":\#(begin),"end":\#(end)}]]}]}}"#
     return try LrcRedLyricsProvider.parseWordSyncResponse(body, expectedIsrc: "GBARL1901205")
 }
+func ttml(_ begin: String, _ end: String) throws -> [LyricsLine] {
+    let body = #"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="\#(begin)" end="\#(end)">a</p></div></body></tt>"#
+    return try UnisonLyricsProvider.parseExternalLyrics(body, format: "ttml", durationMs: 0).lines
+}
 let cases: [(String, () throws -> Void)] = [
     ("LRCLIB minutes", { ordered(LrcParser.parseSynced("[00:01.00]first\n[999999999999999:00.00]last", durationMs: 200_000), ["first", "last"]) }),
     ("LRCLIB seconds", { ordered(LrcParser.parseSynced("[00:01.00]first\n[00:9999999999999999.00]last", durationMs: 200_000), ["first", "last"]) }),
@@ -63,6 +67,12 @@ let cases: [(String, () throws -> Void)] = [
     ("Unison negative offset", { ordered(try UnisonLyricsProvider.parseExternalLyrics("[offset:-9223372036854775808]\n[00:01.00]a", format: "lrc", durationMs: 0).lines, ["a"]) }),
     ("Unison usual offset", {
         check(try UnisonLyricsProvider.parseExternalLyrics("[offset:-250]\n[00:01.00]a", format: "lrc", durationMs: 0).lines[0].startTimeMs == 750, "Offset applied")
+    }),
+    ("TTML time", { ordered(try ttml("99999999999s", "199999999999s"), ["a"]) }),
+    ("TTML clock time", { ordered(try ttml("1:00.5", "99999999999999999:00:00"), ["a"]) }),
+    ("TTML usual time", {
+        let line = try ttml("1:00.5", "61.75s")[0]
+        check(line.startTimeMs == 60_500 && line.endTimeMs == 61_750, "Times \(line.startTimeMs) \(line.endTimeMs)")
     }),
     ("Open Lyrics time", { ordered(try open(1e20, 1e21), ["word"]) }),
     ("Open Lyrics end", { ordered(try open(1000, 9223372036854775807), ["word"]) }),

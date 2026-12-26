@@ -743,9 +743,9 @@ enum UnisonLyricsProvider {
     }
 
     private static func validTimeMs(_ value: Double) -> Int64? {
-        // Leave room to add an authored duration and a fallback display interval.
-        guard let time = Int64(exactly: value.rounded()), time >= 0, time < Int64.max / 2 else { return nil }
-        return time
+        // A day leaves room to add an authored duration and a fallback display interval, and to convert the sum.
+        guard value.isFinite, value >= 0 else { return nil }
+        return Int64(min(value.rounded(), 86_400_000))
     }
 
     private static func parseLrcTimestamp(_ match: [String]) -> Int64 {
