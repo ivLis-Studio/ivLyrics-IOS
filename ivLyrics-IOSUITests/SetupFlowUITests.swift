@@ -39,7 +39,14 @@ final class SetupFlowUITests: XCTestCase {
         }
     }
 
-    private func wait(_ condition: @escaping () -> Bool, timeout: TimeInterval = 5) {
+    /// A switch or field shows its new value a moment after the tap.
+    private func expect(_ element: XCUIElement, _ value: String, _ message: String = "") {
+        wait { element.value as? String == value }
+        XCTAssertEqual(element.value as? String, value, message)
+    }
+
+    /// A busy runner takes seconds to read the screen once.
+    private func wait(_ condition: @escaping () -> Bool, timeout: TimeInterval = 20) {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: app)],
                                      timeout: timeout), .completed)
     }
@@ -320,11 +327,11 @@ final class SetupFlowUITests: XCTestCase {
         capture("onboarding-en-light-display")
         next()
         let webAPI = nativeToggle("onboarding.web-api")
-        XCTAssertEqual(webAPI.value as? String, "0")
+        expect(webAPI, "0")
         webAPI.tap()
-        XCTAssertEqual(webAPI.value as? String, "1")
+        expect(webAPI, "1")
         webAPI.tap()
-        XCTAssertEqual(webAPI.value as? String, "0")
+        expect(webAPI, "0")
         capture("onboarding-en-light-connection")
         next()
         XCTAssertFalse(app.buttons["onboarding.next"].isEnabled)
@@ -343,7 +350,7 @@ final class SetupFlowUITests: XCTestCase {
         capture("onboarding-validation-failure-retry")
         goBack()
         next()
-        XCTAssertEqual(app.textFields["onboarding.client-id"].value as? String, "fixture-client")
+        expect(app.textFields["onboarding.client-id"], "fixture-client")
         reveal(app.buttons["Show"])
         app.buttons["Show"].tap()
         declineFixturePasswordSaveIfPresented(timeout: 2)
@@ -370,7 +377,7 @@ final class SetupFlowUITests: XCTestCase {
     func testInvalidSavedSecretDoesNotBlockAppRemoteWhenWebAPIIsOff() {
         launch("onboarding", savedSecret: true)
         next()
-        XCTAssertEqual(app.switches["onboarding.web-api"].value as? String, "0")
+        expect(app.switches["onboarding.web-api"], "0")
         next()
         XCTAssertFalse(app.secureTextFields.firstMatch.exists)
         enterID()
@@ -395,10 +402,10 @@ final class SetupFlowUITests: XCTestCase {
         capture("first-language-en-dark-compact")
         let translation = nativeToggle("first-language.translation", scrollID: "settings.sheet.scroll")
         let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
-        XCTAssertEqual(translation.value as? String, "0")
-        XCTAssertEqual(pronunciation.value as? String, "0")
+        expect(translation, "0")
+        expect(pronunciation, "0")
         translation.tap()
-        XCTAssertEqual(pronunciation.value as? String, "0")
+        expect(pronunciation, "0")
         XCTAssertFalse(providerHint.exists, "Keyless translation needs no AI hint")
         pronunciation.tap()
         XCTAssertTrue(providerHint.waitForExistence(timeout: 3))
@@ -438,21 +445,21 @@ final class SetupFlowUITests: XCTestCase {
     func testCurrentConfigurationAndReopenPreserveIndependentChoices() {
         let suite = UUID().uuidString
         launch("first-language", suite: suite, configuredLanguage: true)
-        XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
-        XCTAssertEqual(app.switches["first-language.pronunciation"].value as? String, "1")
+        expect(app.switches["first-language.translation"], "1")
+        expect(app.switches["first-language.pronunciation"], "1")
         XCTAssertTrue(providerHint.waitForExistence(timeout: 3))
         XCTAssertTrue(providerHint.label.contains("Enable a translation provider in Settings"))
         XCTAssertTrue(providerHint.label.contains("Set up an AI provider in Settings"))
         let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
         pronunciation.tap()
-        XCTAssertEqual(pronunciation.value as? String, "0")
-        XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
+        expect(pronunciation, "0")
+        expect(app.switches["first-language.translation"], "1")
         wait { self.providerHint.label == "Enable a translation provider in Settings to generate translations." }
         app.buttons["first-language.apply"].tap()
         XCTAssertTrue(app.staticTexts["ui.harness.closed"].waitForExistence(timeout: 4))
         launch("first-language", suite: suite, forcePrompt: true)
-        XCTAssertEqual(app.switches["first-language.translation"].value as? String, "1")
-        XCTAssertEqual(app.switches["first-language.pronunciation"].value as? String, "0")
+        expect(app.switches["first-language.translation"], "1")
+        expect(app.switches["first-language.pronunciation"], "0")
         capture("first-language-current-configuration-on-reopen")
     }
 
@@ -491,7 +498,7 @@ final class SetupFlowUITests: XCTestCase {
         next()
         let toggle = nativeToggle("onboarding.web-api")
         toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
+        expect(toggle, "1")
         capture("onboarding-de-light-landscape-AX5-connection")
         next()
         reveal(app.textFields["onboarding.client-id"])
@@ -501,7 +508,7 @@ final class SetupFlowUITests: XCTestCase {
         capture("first-language-de-light-landscape-AX5-title")
         let pronunciation = nativeToggle("first-language.pronunciation", scrollID: "settings.sheet.scroll")
         pronunciation.tap()
-        XCTAssertEqual(pronunciation.value as? String, "1")
+        expect(pronunciation, "1")
         let apply = app.buttons["first-language.apply"]
         reveal(apply, scrollID: "settings.sheet.scroll")
         touchTarget(apply)

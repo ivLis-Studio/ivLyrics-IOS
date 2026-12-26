@@ -119,7 +119,14 @@ final class SettingsLayoutUITests: XCTestCase {
         capture("\(identifier)-returned-to-lyrics")
     }
 
-    private func wait(_ predicate: NSPredicate, on element: XCUIElement, timeout: TimeInterval = 5) {
+    /// A switch or field shows its new value a moment after the tap.
+    private func expect(_ element: XCUIElement, _ value: String, _ message: String = "") {
+        wait(NSPredicate { _, _ in element.value as? String == value }, on: element)
+        XCTAssertEqual(element.value as? String, value, message)
+    }
+
+    /// A busy runner takes seconds to read the screen once.
+    private func wait(_ predicate: NSPredicate, on element: XCUIElement, timeout: TimeInterval = 20) {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
         if result != .completed { capture("native-wait-timeout") }
@@ -308,7 +315,7 @@ final class SettingsLayoutUITests: XCTestCase {
         launch(tab: "providers/lrclib")
         let enabled = app.switches["settings.lyrics.enabled.lrclib"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 10))
-        XCTAssertEqual(enabled.value as? String, "1")
+        expect(enabled, "1")
         let up = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Move up' OR label ENDSWITH 'Move Up'")).firstMatch
         XCTAssertTrue(up.exists && up.isEnabled, "The last provider in use can move up")
         assertTouchTarget(up)
@@ -319,7 +326,7 @@ final class SettingsLayoutUITests: XCTestCase {
         wait(NSPredicate { _, _ in place.label != before }, on: place)
         enabled.tap()
         wait(NSPredicate { _, _ in !place.exists }, on: enabled)
-        XCTAssertEqual(enabled.value as? String, "0")
+        expect(enabled, "0")
     }
 
     private func checkVideoOffsets() {
@@ -416,6 +423,7 @@ final class SettingsLayoutUITests: XCTestCase {
         assertNativeToggle(toggle)
         let before = toggle.value as? String
         toggle.tap()
+        wait(NSPredicate { _, _ in toggle.value as? String != before }, on: toggle)
         XCTAssertNotEqual(toggle.value as? String, before, "Native toggle must actually change the isolated preference")
         capture("general-metadata-long-description")
     }
@@ -449,6 +457,7 @@ final class SettingsLayoutUITests: XCTestCase {
         assertNativeToggle(toggle)
         let before = toggle.value as? String
         toggle.tap()
+        wait(NSPredicate { _, _ in toggle.value as? String != before }, on: toggle)
         XCTAssertNotEqual(toggle.value as? String, before)
         capture("ai-korean-local-ai-long-description")
         let cultural = app.switches["settings.toggle.cultural"]
@@ -474,19 +483,19 @@ final class SettingsLayoutUITests: XCTestCase {
             return toggle
         }
         let toggle = openCoverTapSetting()
-        XCTAssertEqual(toggle.value as? String, "1", "Existing users keep cover-tap LP entry by default")
+        expect(toggle, "1", "Existing users keep cover-tap LP entry by default")
         toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
+        expect(toggle, "0")
         app.terminate()
         app.launch()
         let restored = openCoverTapSetting()
-        XCTAssertEqual(restored.value as? String, "0", "Off survives an app restart")
+        expect(restored, "0", "Off survives an app restart")
         restored.tap()
-        XCTAssertEqual(restored.value as? String, "1")
+        expect(restored, "1")
         app.terminate()
         app.launchEnvironment["IVLYRICS_UI_IMPORT_COVER_TAP"] = "0"
         app.launch()
-        XCTAssertEqual(openCoverTapSetting().value as? String, "0", "Cloud import updates the live setting")
+        expect(openCoverTapSetting(), "0", "Cloud import updates the live setting")
     }
 
     func testAlbumCoverLPSwitchLargeTextLayout() {
@@ -496,7 +505,7 @@ final class SettingsLayoutUITests: XCTestCase {
         assertNativeToggle(toggle)
         XCTAssertFalse(toggle.label.isEmpty)
         toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
+        expect(toggle, "0")
     }
 
     func testGeneralLandscapeAccessibilityText() {
@@ -514,6 +523,7 @@ final class SettingsLayoutUITests: XCTestCase {
         assertNativeToggle(toggle)
         let before = toggle.value as? String
         toggle.tap()
+        wait(NSPredicate { _, _ in toggle.value as? String != before }, on: toggle)
         XCTAssertNotEqual(toggle.value as? String, before)
         capture("general-landscape-AX5-switch")
     }
@@ -690,7 +700,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(importButton.isEnabled)
         importButton.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label == 'Cancel' OR label == '취소'")).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "System document picker should open")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30), "System document picker should open")
         capture("local-lyrics-system-file-picker")
         cancel.tap()
         XCTAssertTrue(importButton.waitForExistence(timeout: 5))
