@@ -712,6 +712,27 @@ final class SettingsLayoutUITests: XCTestCase {
         capture("local-lyrics-remove-confirmation-large-text")
     }
 
+    /// A finger that rests on "Delete" and then pulls the sheet has not answered the question.
+    func testPullingAQuestionByItsButtonDoesNotAnswerIt() {
+        launch("lrclib")
+        let removeButton = app.buttons["lyrics.local.remove"]
+        reveal(removeButton, scrollID: "lyrics.menu.scroll")
+        removeButton.tap()
+        let accept = app.buttons["settings.confirm.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        // A finger on a sheet that is still coming up presses nothing.
+        for _ in 0..<20 {
+            let place = accept.frame
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            if accept.frame == place { break }
+        }
+        let start = accept.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 40)), withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertFalse(accept.waitForNonExistence(timeout: 2), "An answer closes the question")
+        accept.tap()
+        XCTAssertTrue(accept.waitForNonExistence(timeout: 5), "A tap still answers it")
+    }
+
     func testLanguagePopupPortraitActions() {
         launch("language", language: "ko")
         assertTouchTarget(app.buttons["lyrics.menu.close"])

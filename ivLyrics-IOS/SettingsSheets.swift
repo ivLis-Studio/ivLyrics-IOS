@@ -214,10 +214,79 @@ private struct SettingsSheetSurface: ViewModifier {
     func body(content: Content) -> some View {
         let palette = alwaysDark ? .dark : SettingsTheme.palette(settings.settingsTheme)
         content
+            .background { SettingsSheetTouches() }
             .settingsSurface(settings)
             .presentationBackground(raised ? palette.surface : palette.background)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(28)
+    }
+}
+
+/// Settles what a finger on a sheet does where SwiftUI and the sheet both follow it.
+///
+/// A button is let go once the finger pulls the sheet or scrolls a list in it. SwiftUI keeps such a button pressed in a
+/// sheet and acts when the finger is lifted, so pulling a question away by "Delete" deleted.
+///
+/// A list that has been scrolled keeps the finger. The pans of the sheet and of the list begin at the same moment, and on
+/// iOS 26.4 the sheet was often the first and moved down instead of the list.
+private struct SettingsSheetTouches: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView, UIGestureRecognizerDelegate {
+        // SwiftUI's buttons only give way to a pan.
+        private let pan = UIPanGestureRecognizer()
+        private var onScrolledList = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            pan.cancelsTouchesInView = false
+            pan.delegate = self
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            pan.view?.removeGestureRecognizer(pan)
+            guard window != nil else { return }
+            // The view that moves with the finger has a pan of its own.
+            var each = superview
+            while let view = each, !(view is UIWindow) {
+                if !(view is UIScrollView), view.gestureRecognizers?.contains(where: { $0 is UIPanGestureRecognizer }) == true {
+                    view.addGestureRecognizer(pan)
+                    return
+                }
+                each = view.superview
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            onScrolledList = false
+            var each = touch.view
+            while let view = each, view !== pan.view, !onScrolledList {
+                if let list = view as? UIScrollView { onScrolledList = list.contentOffset.y > 0.5 - list.adjustedContentInset.top }
+                each = view.superview
+            }
+            return true
+        }
+
+        /// The pan of the sheet waits for this one, which then keeps it from beginning. The list goes on.
+        private func holdsBack(_ other: UIGestureRecognizer) -> Bool {
+            onScrolledList && other is UIPanGestureRecognizer && other.view === pan.view
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            holdsBack(other)
+        }
+
+        /// Lists, sliders, switches and selected text go on. What ends are the presses of the sheet's SwiftUI content,
+        /// which it follows on a view around this one.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            if holdsBack(other) { return false }
+            return other is UIPanGestureRecognizer || other.view.map { !isDescendant(of: $0) } ?? true
+        }
     }
 }
 

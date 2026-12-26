@@ -234,6 +234,12 @@ final class SetupFlowUITests: XCTestCase {
         launch("onboarding", language: "de")
         openLanguagePicker()
         XCTAssertTrue(app.buttons["Deutsch"].isHittable, "The current language comes first")
+        // Also when it rests on a row before it moves, which does not choose the row.
+        let row = app.buttons["简体中文 · Vereinfachtes Chinesisch"]
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), before = row.frame.minY
+        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -110)), withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertFalse(app.buttons["settings.options.close"].waitForNonExistence(timeout: 1), "A choice closes the list")
+        XCTAssertLessThan(row.frame.minY, before - 60)
         reveal(app.buttons["Türkçe · Türkisch"], scrollID: "settings.options.scroll")
         let first = app.buttons["한국어 · Koreanisch"]
         reveal(first, scrollID: "settings.options.scroll")
