@@ -117,7 +117,8 @@ private final class CoreLoadState: @unchecked Sendable {
 /// Network access is opt-in for every load. The original LyricsRepository owns
 /// matching, provider selection, retries and ivLyrics sync-data application.
 public actor IVLCoreLoader {
-    typealias Provider = @Sendable (TrackSnapshot) async throws -> LyricsResult?
+    typealias CachedLyrics = @Sendable (LyricsResult) async -> Void
+    typealias Provider = @Sendable (TrackSnapshot, @escaping CachedLyrics) async throws -> LyricsResult?
     nonisolated private let store: LocalLyricsStore
     nonisolated private let loads = CoreLoadState()
     private let fetchLyrics: Provider
@@ -127,7 +128,7 @@ public actor IVLCoreLoader {
         let store = LocalLyricsStore(root: root)
         self.store = store
         let repository = CoreRepository(store: store, storageDirectory: root)
-        fetchLyrics = { try await repository.load($0) }
+        fetchLyrics = { try await repository.load($0, onCached: $1) }
     }
 
     // Internal dependency injection keeps fixtures offline without replacing the
@@ -148,11 +149,14 @@ public actor IVLCoreLoader {
         _ = loads.begin()
     }
 
-    public func load(track input: IVLCoreTrack, allowNetwork: Bool = false) async throws -> IVLCoreDocument? {
+    /// Cached lyrics that are still compared with the network go to `onCached` before that.
+    public func load(track input: IVLCoreTrack, allowNetwork: Bool = false,
+                     onCached: (@Sendable (IVLCoreDocument) async -> Void)? = nil) async throws -> IVLCoreDocument? {
         try Task.checkCancellation()
         let track = try input.validatedSnapshot()
         let generation = loads.begin(trackKey: track.stableKey)
         let store = store
+        let loads = loads
         let fetchLyrics = fetchLyrics
         let task = Task.detached(priority: .userInitiated) { () async throws -> IVLCoreDocument? in
             try Task.checkCancellation()
@@ -161,7 +165,12 @@ public actor IVLCoreLoader {
                 return try IVLCoreDocument(track: track, result: local)
             }
             guard allowNetwork else { return nil }
-            guard let result = try await fetchLyrics(track) else { return nil }
+            let found = try await fetchLyrics(track) { cached in
+                guard let onCached, loads.isCurrent(generation),
+                      let document = try? IVLCoreDocument(track: track, result: cached) else { return }
+                await onCached(document)
+            }
+            guard let result = found else { return nil }
             try Task.checkCancellation()
             return try IVLCoreDocument(track: track, result: result)
         }

@@ -135,7 +135,7 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
         }
     }
 
-    func refresh() {
+    func refresh(keepingPlace: Bool = false) {
         guard let owner else { return }
         isHidden = !standalone && !owner.hasTrackAndLyrics
         titleLabel.text = owner.track?.title.isEmpty == false ? owner.track?.title : "ivLyrics"
@@ -160,12 +160,22 @@ final class IVLLyricsSurface: UIView, UITableViewDataSource, UITableViewDelegate
         ])
         let identity = owner.result?.lines.map(\.id) ?? []
         if identity != documentIdentity {
+            let first = keepingPlace ? table.indexPathsForVisibleRows?.first : nil
+            let scrolled = first.map { table.contentOffset.y - table.rectForRow(at: $0).minY } ?? 0
             documentIdentity = identity
             timed = owner.result?.lines.contains(where: \.isTimed) == true
             lastPaintedPosition = nil
-            previousActive = nil; activeIndex = nil; resumeFollowingAt = 0
+            previousActive = nil; activeIndex = nil
             table.reloadData()
-            table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+            if let first, !identity.isEmpty {
+                // Reloading measures the rows anew, so the place is a row and how far it is scrolled.
+                let row = IndexPath(row: min(first.row, identity.count - 1), section: 0)
+                table.scrollToRow(at: row, at: .top, animated: false)
+                table.contentOffset.y = table.rectForRow(at: row).minY + scrolled
+            } else {
+                resumeFollowingAt = 0
+                table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+            }
         }
         displayLink?.isPaused = !needsClock
         updatePlayback()

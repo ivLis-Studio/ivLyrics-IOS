@@ -34,6 +34,8 @@ are read. The adapter must supply a valid ISRC for ivSync discovery: without one
 title/artist LRCLIB and LyricsPlus lookup still works, but the module has no Spotify
 API credentials with which to discover an ISRC. Results preserve the original `LyricsResult` JSON schema in
 `IVLCoreDocument.lyricsJSON` and include their `trackKey` for caller validation.
+Cached lyrics that are still compared with the network reach the optional `onCached`
+closure first, as long as no newer load has begun.
 
 The original repository records provider failures in diagnostic logs and can
 return an empty result after failed attempts. The core preserves that no-result

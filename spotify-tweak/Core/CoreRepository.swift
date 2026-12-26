@@ -21,7 +21,7 @@ actor CoreRepository {
         return "kr.ivlis.ivlyrics.spotify.repository." + identity
     }
 
-    func load(_ track: TrackSnapshot) async throws -> LyricsResult? {
+    func load(_ track: TrackSnapshot, onCached: @escaping IVLCoreLoader.CachedLyrics) async throws -> LyricsResult? {
         try Task.checkCancellation()
         let repository: LyricsRepository
         if let existing = self.repository {
@@ -45,7 +45,8 @@ actor CoreRepository {
             )
             self.repository = repository
         }
-        let loaded = try await repository.loadLyrics(track: track, settings: settings)
+        let loaded = try await repository.loadLyrics(track: track, settings: settings,
+                                                     onCachedLyricsLoaded: { await onCached($0.result) })
         try Task.checkCancellation()
         return loaded.result.lines.isEmpty ? nil : loaded.result
     }

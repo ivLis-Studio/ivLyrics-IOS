@@ -151,30 +151,38 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
         publish()
         work = Task { [weak self, loader] in
             do {
-                let document = try await loader.load(track: Self.coreTrack(captured), allowNetwork: true)
+                let document = try await loader.load(track: Self.coreTrack(captured), allowNetwork: true) { [weak self] cached in
+                    await self?.show(cached, request: request, key: key)
+                }
                 try Task.checkCancellation()
-                guard let self, self.generation == request, self.track?.stableKey == key else { return }
-                self.work = nil
-                self.result = document?.result
-                self.loading = false
-                // Messages about a file chosen meanwhile stay.
-                if self.status == IVLUIText.loading { self.status = self.result?.lines.isEmpty == false ? "" : IVLUIText.noLyrics }
-                self.publish()
+                self?.show(document, request: request, key: key, finished: true)
             } catch {
                 guard let self, self.generation == request, self.track?.stableKey == key else { return }
                 self.work = nil
-                self.loading = false; self.result = nil
+                self.loading = false
                 if self.status == IVLUIText.loading { self.status = IVLUIText.loadFailed }
                 self.publish()
             }
         }
     }
 
-    private func publish() {
+    /// A load can show cached lyrics first and then the newer ones that take their place.
+    private func show(_ document: IVLCoreDocument?, request: UUID, key: String, finished: Bool = false) {
+        guard generation == request, track?.stableKey == key else { return }
+        if finished { work = nil }
+        let replacesCached = result != nil
+        result = document?.result
+        loading = false
+        // Messages about a file chosen meanwhile stay.
+        if status == IVLUIText.loading { status = result?.lines.isEmpty == false ? "" : IVLUIText.noLyrics }
+        publish(keepingPlace: replacesCached)
+    }
+
+    private func publish(keepingPlace: Bool = false) {
         let ready = track != nil && result?.lines.isEmpty == false
         let changed = ready != hasTrackAndLyrics
         hasTrackAndLyrics = ready
-        surfaces.allObjects.forEach { $0.refresh() }
+        surfaces.allObjects.forEach { $0.refresh(keepingPlace: keepingPlace) }
         if changed { onReadyChanged?(ready) }
     }
 

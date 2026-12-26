@@ -22,7 +22,8 @@ IVLyricsSpotifyUI *ui = [IVLyricsSpotifyUI shared];
 State JSON accepts `title`, `artist`, `album`, `spotifyID`, `isrc`, `durationMs`,
 `positionMs`, `playing`, and `speed` (positive playback rate, normally `1`, including
 while paused). Durations and positions are milliseconds. Metadata changes reload
-lyrics; position-only updates preserve the current result.
+lyrics; position-only updates preserve the current result. Cached lyrics appear
+before the lookup for newer ones, which then take their place where the reader is.
 
 `hasTrackAndLyrics` and `setOnReadyChanged:` report whether module lyrics can be
 shown. Setting the callback immediately reports current readiness. The host owns

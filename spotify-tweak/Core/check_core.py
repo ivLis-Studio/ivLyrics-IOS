@@ -73,7 +73,7 @@ private actor Gate {
         let other = IVLCoreTrack(title: "Other", artist: "Artist", durationMs: 5000)
         let slow = IVLCoreTrack(title: "Slow", artist: "Artist", durationMs: 5000)
         let gate = Gate()
-        let loader = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await gate.fetch($0) })
+        let loader = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { track, _ in try await gate.fetch(track) })
         check(track.trackKey == "spotify:5RCOXpwf6rpZi6HGRACY3S", "Original track identity is retained")
         check(try await loader.load(track: track) == nil, "Default load is local only")
         check(await gate.calls.isEmpty, "Construction and local-only lookup never start a provider")
@@ -117,7 +117,7 @@ private actor Gate {
         check(newestLoad?.trackKey == other.trackKey, "Newest track result survives")
 
         let independentGate = Gate()
-        let independent = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await independentGate.fetch($0) })
+        let independent = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { track, _ in try await independentGate.fetch(track) })
         let independentLoad = Task { try await independent.load(track: slow, allowNetwork: true) }
         try await wait { await independentGate.calls.contains("Slow") }
         let differentTrackImport = try independent.reserveLocalImport(track: track)
@@ -127,7 +127,7 @@ private actor Gate {
         check(try await independentLoad.value?.trackKey == slow.trackKey, "Import/removal for A must not cancel B's active load")
 
         let importGate = Gate()
-        let importing = IVLCoreLoader(storageDirectory: root.appendingPathComponent("import-load"), fetchLyrics: { try await importGate.fetch($0) })
+        let importing = IVLCoreLoader(storageDirectory: root.appendingPathComponent("import-load"), fetchLyrics: { track, _ in try await importGate.fetch(track) })
         let keptLoad = Task { try await importing.load(track: slow, allowNetwork: true) }
         try await wait { await importGate.calls.count == 1 }
         check((try? await importing.importLocalFile(repeated, track: slow)) == nil, "An unusable file is refused during a load as well")
@@ -140,8 +140,28 @@ private actor Gate {
         do { _ = try await endedLoad.value; preconditionFailure("A load outlived the import for its song") }
         catch { check(error is CancellationError, "An accepted file ends the load for its song") }
 
+        let cacheGate = Gate()
+        let refreshing = IVLCoreLoader(storageDirectory: root.appendingPathComponent("cached"), fetchLyrics: { track, cached in
+            if track.title == "Slow" { await cached(networkResult) }
+            let newer = try await cacheGate.fetch(track)
+            await cached(networkResult)
+            return newer
+        })
+        let early = Reply(), late = Reply()
+        let refresh = Task {
+            try await refreshing.load(track: slow, allowNetwork: true) { cached in
+                await (early.count == 0 ? early : late).receive(String(decoding: cached.lyricsJSON, as: UTF8.self), nil)
+            }
+        }
+        try await wait { early.count == 1 }
+        check(early.value?.contains("Provider fixture") == true, "Cached lyrics arrive while newer ones are looked up")
+        _ = try await refreshing.load(track: other, allowNetwork: true)
+        try await wait { await cacheGate.calls.contains("Slow") }
+        await cacheGate.release()
+        check((try? await refresh.value) == nil && late.count == 0, "Cached lyrics of the last song never arrive during the next one")
+
         let cancelGate = Gate()
-        let cancellable = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await cancelGate.fetch($0) })
+        let cancellable = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { track, _ in try await cancelGate.fetch(track) })
         let cancelled = Task { try await cancellable.load(track: slow, allowNetwork: true) }
         try await wait { await cancelGate.calls.contains("Slow") }
         cancelled.cancel()
@@ -185,7 +205,7 @@ private actor Gate {
         check(try decoded(await loader.load(track: track)!).lines.first?.text == "Replacement", "Bridge keeps the latest selected file")
 
         let bridgeGate = Gate()
-        let bridgeLoader = IVLCoreLoader(storageDirectory: root.appendingPathComponent("bridge-cancel"), fetchLyrics: { try await bridgeGate.fetch($0) })
+        let bridgeLoader = IVLCoreLoader(storageDirectory: root.appendingPathComponent("bridge-cancel"), fetchLyrics: { track, _ in try await bridgeGate.fetch(track) })
         let cancelledBridge = IVLyricsSpotifyBridge(loader: bridgeLoader)
         let cancellationReply = Reply()
         cancelledBridge.loadTrackJSON("{\"title\":\"Slow\",\"artist\":\"Artist\"}", allowNetwork: true, completion: cancellationReply.receive)
@@ -196,7 +216,7 @@ private actor Gate {
         check(cancellationReply.value == nil && cancellationReply.error != nil, "Public cancellation finishes once without publishing stale data")
 
         let changingGate = Gate()
-        let changingLoader = IVLCoreLoader(storageDirectory: root.appendingPathComponent("bridge-edits"), fetchLyrics: { try await changingGate.fetch($0) })
+        let changingLoader = IVLCoreLoader(storageDirectory: root.appendingPathComponent("bridge-edits"), fetchLyrics: { track, _ in try await changingGate.fetch(track) })
         let changingBridge = IVLyricsSpotifyBridge(loader: changingLoader)
         let retainedLoad = Reply()
         let slowJSON = "{\"title\":\"Slow\",\"artist\":\"Artist\",\"durationMs\":5000}"

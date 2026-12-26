@@ -6,19 +6,26 @@ private func receiveSeek(_ value: Int64) { recordedSeek = value }
 private actor FixtureProvider {
     var calls: [String] = []
     private var pending: CheckedContinuation<Void, Never>?
-    func load(_ track: TrackSnapshot) async throws -> LyricsResult? {
+    var waiting: Bool { pending != nil }
+    func load(_ track: TrackSnapshot, cached: IVLCoreLoader.CachedLyrics) async throws -> LyricsResult? {
         calls.append(track.title)
-        if track.title == "Slow" { await withCheckedContinuation { pending = $0 } }
+        if track.title == "Cached" { await cached(song(track.title, label: "Saved", count: 40)) }
+        if ["Slow", "Cached"].contains(track.title) { await withCheckedContinuation { pending = $0 } }
         if track.title == "Empty" { return nil }
+        return song(track.title, label: "Offline fixture", count: track.title == "Cached" ? 34 : 24)
+    }
+    private func song(_ title: String, label: String, count: Int) -> LyricsResult {
         let words = ["A quiet moment", "The city wakes", "We follow the morning light", "One step at a time",
                      "Across the open sky", "Every color comes alive", "Keep this feeling close", "The road is ours tonight"]
-        let step: Int64 = track.title == "Plain" ? 0 : 2500
-        let lines = (0..<24).map { index in
+        let step: Int64 = title == "Plain" ? 0 : 2500
+        let lines = (0..<count).map { index in
             LyricsLine(startTimeMs: Int64(index) * step, endTimeMs: Int64(index + 1) * step,
-                       text: words[index % words.count], syllables: track.title == "Line timed" ? [] : [
+                       // Rows of the cached song differ in height.
+                       text: words[index % words.count] + (title == "Cached" && index % 4 == 2 ? " until the evening comes and nobody is left on the road" : ""),
+                       syllables: title == "Line timed" ? [] : [
                         .init(text: words[index % words.count], startTimeMs: Int64(index) * step, endTimeMs: Int64(index + 1) * step)])
         }
-        return LyricsResult(lines: lines, providerLabel: "Offline fixture", detail: "Synthetic lyrics for UI testing",
+        return LyricsResult(lines: lines, providerLabel: label, detail: "Synthetic lyrics for UI testing",
                             karaoke: true, providerId: "fixture", syncType: "word")
     }
     func release() { pending?.resume(); pending = nil }
@@ -70,7 +77,7 @@ private actor FixtureProvider {
         let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let storage = root.appendingPathComponent(UUID().uuidString)
         let fixture = FixtureProvider()
-        let loader = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await fixture.load($0) })
+        let loader = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await fixture.load($0, cached: $1) })
         let owner = IVLyricsSpotifyUI(loader: loader)
         retainedOwner = owner
         let cardHost = UIView(); let fullHost = UIView()
@@ -196,6 +203,32 @@ private actor FixtureProvider {
             try? await wait { owner.hasTrackAndLyrics }
             check(owner.result?.providerId == "fixture" && !owner.loading, "Lyrics still arrive after a refused file")
             check(captions.first?.text == IVLUIText.importFailed, "The caption still says that the file was refused")
+
+            let list = fullHost.subviews.compactMap { $0 as? IVLLyricsSurface }.first!
+            func place() -> [CGFloat] {
+                controller.view.layoutIfNeeded(); list.table.layoutIfNeeded()
+                guard let row = list.table.indexPathsForVisibleRows?.first else { return [] }
+                return [CGFloat(row.row), list.table.rectForRow(at: row).minY - list.table.contentOffset.y]
+            }
+            for atEnd in [false, true] {
+                owner.updateStateJSON(state("Cached", position: 30000))
+                try? await wait { owner.hasTrackAndLyrics }
+                check(owner.result?.providerLabel == "Saved" && captions.first?.text == "ivLyrics · Saved", "Cached lyrics show while newer ones are looked up")
+                _ = place()
+                list.scrollViewWillBeginDragging(list.table)
+                if atEnd, owner.hasTrackAndLyrics { list.table.scrollToRow(at: IndexPath(row: 39, section: 0), at: .bottom, animated: false) }
+                else { list.table.contentOffset.y -= 90 }
+                let scrolledTo = place(), readiness = readyEvents.count
+                check(scrolledTo.first ?? 0 > 0, "The reader has scrolled to another line")
+                try await wait { await fixture.waiting }
+                await fixture.release()
+                try? await wait { owner.result?.providerLabel == "Offline fixture" }
+                check(owner.result?.providerLabel == "Offline fixture" && readyEvents.count == readiness, "Newer lyrics follow without an empty state")
+                let shown = place(), end = list.table.contentSize.height + list.table.adjustedContentInset.bottom - list.table.bounds.height
+                check(atEnd ? abs(list.table.contentOffset.y - end) < 2 : shown == scrolledTo, "Newer lyrics take the place of cached ones where the reader is")
+                owner.updateStateJSON(state("Empty"))
+                try await wait { !owner.loading }
+            }
 
             owner.updateStateJSON(state("Empty"))
             try await wait { !owner.loading }

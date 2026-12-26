@@ -48,19 +48,26 @@ import Foundation
 private final class ServerFixture: URLProtocol {
     private static let lock = NSLock()
     private static var requests = 0
+    private static var indexRequests = 0
     static let syncPayload = #"{"data":{"provider":"lrclib","syncType":"character","syncPoints":6,"contributors":[{"name":"Author","userHash":"hash"}],"syncData":{"version":6,"timeUnit":"ms","indexUnit":"nfc-codepoint","source":{"provider":"lrclib","lrclibId":41,"preferredLyricsSource":"synced","lineCharCounts":[3,3]},"trackDurationMs":4000,"lines":[{"id":"l0","offset":0,"length":3,"timing":{"unit":"character","startMs":1100,"deltaMs":[100,100]}},{"id":"l3","offset":3,"length":3,"timing":{"unit":"character","startMs":2100,"deltaMs":[100,100]}}]}}}"#
     static var syncRequests: Int { lock.lock(); defer { lock.unlock() }; return requests }
+    static var openDbRequests: Int { lock.lock(); defer { lock.unlock() }; return indexRequests }
     override class func canInit(with request: URLRequest) -> Bool { ["lyrics.api.ivl.is", "ivlis.kr"].contains(request.url?.host) }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let sync = request.url?.host == "lyrics.api.ivl.is"
-        if sync { Self.lock.lock(); Self.requests += 1; Self.lock.unlock() }
+        Self.lock.lock(); if sync { Self.requests += 1 } else { Self.indexRequests += 1 }; Self.lock.unlock()
         let response = HTTPURLResponse(url: request.url!, statusCode: sync ? 200 : 503, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(Self.syncPayload.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+}
+
+private actor CachedLyrics {
+    var received: [(requests: Int, lyrics: Data)] = []
+    func receive(_ document: IVLCoreDocument) { received.append((ServerFixture.openDbRequests, document.lyricsJSON)) }
 }
 
 @main private struct Checks {
@@ -142,7 +149,7 @@ private final class ServerFixture: URLProtocol {
         let coreDomain = CoreRepository.persistenceDomain(for: coreStorage)
         defer { UserDefaults(suiteName: coreDomain)?.removePersistentDomain(forName: coreDomain) }
         let adapter = CoreRepository(store: LocalLyricsStore(root: coreStorage), storageDirectory: coreStorage, settings: settings)
-        let loader = IVLCoreLoader(storageDirectory: coreStorage, fetchLyrics: { try await adapter.load($0) })
+        let loader = IVLCoreLoader(storageDirectory: coreStorage, fetchLyrics: { try await adapter.load($0, onCached: $1) })
         let coreTrack = IVLCoreTrack(title: "Core", artist: "Artist", album: "Album", durationMs: 4000)
         check(try await loader.load(track: coreTrack) == nil, "Module repository remains behind per-load opt-in")
         check(!FileManager.default.fileExists(atPath: coreStorage.appendingPathComponent("ProviderCache").path), "No provider cache is created before opt-in")
@@ -188,11 +195,21 @@ private final class ServerFixture: URLProtocol {
         }
         let syncCoreTrack = IVLCoreTrack(title: "Sync", artist: "Artist", album: "Album", isrc: "USABC1234567", durationMs: 4000)
         let restarted = CoreRepository(store: LocalLyricsStore(root: coreStorage), storageDirectory: coreStorage, settings: settings)
-        for next in [loader, loader, IVLCoreLoader(storageDirectory: coreStorage, fetchLyrics: { try await restarted.load($0) })] {
+        for next in [loader, loader, IVLCoreLoader(storageDirectory: coreStorage, fetchLyrics: { try await restarted.load($0, onCached: $1) })] {
             let replayed = try JSONDecoder().decode(LyricsResult.self, from: try await next.load(track: syncCoreTrack, allowNetwork: true)!.lyricsJSON)
             check(replayed.karaoke && replayed.lines.first?.startTimeMs == 1100, "The module keeps the community timing")
             check(ServerFixture.syncRequests == 3, "The module asks for community sync once, not with every replay or restart")
         }
+
+        // Lyrics with line times may have received community sync since. The index that knows is due again.
+        let lineTrack = IVLCoreTrack(title: "Line", artist: "Artist", album: "Album", isrc: "USABC7654321", durationMs: 4000)
+        let saved = try await loader.load(track: lineTrack, allowNetwork: true)!
+        coreDefaults.removeObject(forKey: "sync_data_opendb_fetched_at_ms")
+        let requestsBefore = CachedLyrics()
+        let compared = try await loader.load(track: lineTrack, allowNetwork: true, onCached: { await requestsBefore.receive($0) })!
+        let early = await requestsBefore.received
+        check(early.map(\.requests) == [0] && early.first?.lyrics == saved.lyricsJSON, "Cached lyrics are there before the server is asked")
+        check(ServerFixture.openDbRequests == 1 && compared.lyricsJSON == saved.lyricsJSON, "Cached lyrics stay when the server cannot answer")
         let defaultsPolicy = CoreLocalization.Snapshot()
         check(defaultsPolicy.enabledLyricsProviderOrder == ["lrclib", "lyricsplus"] && defaultsPolicy.preferSyncDataProvider,
               "Default module policy enables LRCLIB, LyricsPlus and registered ivSync")
@@ -214,7 +231,7 @@ try:
         subprocess.run(["xcrun", "swiftc", "-swift-version", manifest["swift_version"], "-parse-as-library",
                         *map(str, sources), str(fixture), "-o", str(binary)], check=True)
         subprocess.run([str(binary), str(work), f"http://127.0.0.1:{server.server_port}/api"], check=True, timeout=30)
-    assert requests == ["/api/get", "/api/get", "/api/get/41", "/api/get/41", "/api/get/41"], requests
+    assert requests == ["/api/get", "/api/get", "/api/get/41", "/api/get/41", "/api/get/41", "/api/get"], requests
 finally:
     server.shutdown()
     server.server_close()
