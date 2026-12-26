@@ -44,6 +44,25 @@ class Fixture(BaseHTTPRequestHandler):
 checks = r'''
 import Foundation
 
+/// Answers for the ivLyrics servers, so that no request of these checks reaches them.
+private final class ServerFixture: URLProtocol {
+    private static let lock = NSLock()
+    private static var requests = 0
+    static let syncPayload = #"{"data":{"provider":"lrclib","syncType":"character","syncPoints":6,"contributors":[{"name":"Author","userHash":"hash"}],"syncData":{"version":6,"timeUnit":"ms","indexUnit":"nfc-codepoint","source":{"provider":"lrclib","lrclibId":41,"preferredLyricsSource":"synced","lineCharCounts":[3,3]},"trackDurationMs":4000,"lines":[{"id":"l0","offset":0,"length":3,"timing":{"unit":"character","startMs":1100,"deltaMs":[100,100]}},{"id":"l3","offset":3,"length":3,"timing":{"unit":"character","startMs":2100,"deltaMs":[100,100]}}]}}}"#
+    static var syncRequests: Int { lock.lock(); defer { lock.unlock() }; return requests }
+    override class func canInit(with request: URLRequest) -> Bool { ["lyrics.api.ivl.is", "ivlis.kr"].contains(request.url?.host) }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let sync = request.url?.host == "lyrics.api.ivl.is"
+        if sync { Self.lock.lock(); Self.requests += 1; Self.lock.unlock() }
+        let response = HTTPURLResponse(url: request.url!, statusCode: sync ? 200 : 503, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.syncPayload.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 @main private struct Checks {
     static func main() async throws {
         var assertions = 0
@@ -153,6 +172,27 @@ import Foundation
         check(synced.result.lines.first?.startTimeMs == 1100 && synced.result.lines.first?.syllables.isEmpty == false, "SyncDataApplier character timing is preserved")
         check(synced.result.syncPoints == 6 && synced.result.syncType == "character", "Sync metadata is retained")
         check(synced.logs.contains(where: { $0.contains("sync-data cache hit") }), "ivSync fixture uses the injected timing cache")
+
+        // The app shows who made the sync data and has to ask whether a name is still public. The module shows no names.
+        URLProtocol.registerClass(ServerFixture.self)
+        let appRepository = LyricsRepository(localLyricsStore: localB, diskCache: diskB, syncDataResponseCache: rawB,
+                                             defaults: defaults, secureStore: secure)
+        for loads in 1...2 {
+            let credited = try await appRepository.loadLyrics(track: syncTrack, settings: settings)
+            check(credited.result.karaoke && credited.result.contributors.first?.name == "Author", "The app shows the confirmed author")
+            check(ServerFixture.syncRequests == loads, "The app confirms the author with every load")
+        }
+        let coreDefaults = UserDefaults(suiteName: coreDomain)!
+        for key in [LrclibEndpoint.settingsKey, "sync_data_opendb_provider_map", "sync_data_opendb_fetched_at_ms"] {
+            coreDefaults.set(defaults.object(forKey: key), forKey: key)
+        }
+        let syncCoreTrack = IVLCoreTrack(title: "Sync", artist: "Artist", album: "Album", isrc: "USABC1234567", durationMs: 4000)
+        let restarted = CoreRepository(store: LocalLyricsStore(root: coreStorage), storageDirectory: coreStorage, settings: settings)
+        for next in [loader, loader, IVLCoreLoader(storageDirectory: coreStorage, fetchLyrics: { try await restarted.load($0) })] {
+            let replayed = try JSONDecoder().decode(LyricsResult.self, from: try await next.load(track: syncCoreTrack, allowNetwork: true)!.lyricsJSON)
+            check(replayed.karaoke && replayed.lines.first?.startTimeMs == 1100, "The module keeps the community timing")
+            check(ServerFixture.syncRequests == 3, "The module asks for community sync once, not with every replay or restart")
+        }
         let defaultsPolicy = CoreLocalization.Snapshot()
         check(defaultsPolicy.enabledLyricsProviderOrder == ["lrclib", "lyricsplus"] && defaultsPolicy.preferSyncDataProvider,
               "Default module policy enables LRCLIB, LyricsPlus and registered ivSync")
@@ -174,7 +214,7 @@ try:
         subprocess.run(["xcrun", "swiftc", "-swift-version", manifest["swift_version"], "-parse-as-library",
                         *map(str, sources), str(fixture), "-o", str(binary)], check=True)
         subprocess.run([str(binary), str(work), f"http://127.0.0.1:{server.server_port}/api"], check=True, timeout=30)
-    assert requests == ["/api/get", "/api/get", "/api/get/41"], requests
+    assert requests == ["/api/get", "/api/get", "/api/get/41", "/api/get/41", "/api/get/41"], requests
 finally:
     server.shutdown()
     server.server_close()

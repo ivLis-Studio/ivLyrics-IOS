@@ -40,7 +40,8 @@ actor CoreRepository {
                 syncDataResponseCache: RawResponseDiskCache(namespace: "sync_data_api", maxEntries: 700,
                                                             formatVersion: 2, rootDirectory: cacheRoot),
                 defaults: defaults,
-                secureStore: SecureStringStore(service: domain)
+                secureStore: SecureStringStore(service: domain),
+                showsContributors: false
             )
             self.repository = repository
         }

@@ -62,6 +62,8 @@ import directory remains eligible. Injected cache roots use the original expiry/
 with a separate throttle per root; they never sweep the standalone app's cache.
 Clearing repository caches does not
 delete imports or another storage root's entries.
+The module shows no contributors, so it uses cached community timing without asking
+the server for their current names.
 
 Run these checks on macOS:
 

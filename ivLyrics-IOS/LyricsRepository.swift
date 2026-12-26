@@ -64,6 +64,7 @@ actor LyricsRepository {
     private let syncDataResponseCache: RawResponseDiskCache
     private let defaults: UserDefaults
     private let secureStore: SecureStringStore
+    private let showsContributors: Bool
     private var spotifyAccessToken = ""
     private var spotifyTokenSourceKey = ""
     private var spotifyTokenIssuedAtMs: Int64 = 0
@@ -138,18 +139,21 @@ actor LyricsRepository {
     }
 
     /// Other hosts can reuse lookup logic without sharing app persistence.
+    /// One that shows no contributors spares the requests that keep their names current.
     init(
         localLyricsStore: LocalLyricsStore,
         diskCache: LyricsDiskCache,
         syncDataResponseCache: RawResponseDiskCache,
         defaults: UserDefaults,
-        secureStore: SecureStringStore
+        secureStore: SecureStringStore,
+        showsContributors: Bool = true
     ) {
         self.localLyricsStore = localLyricsStore
         self.diskCache = diskCache
         self.syncDataResponseCache = syncDataResponseCache
         self.defaults = defaults
         self.secureStore = secureStore
+        self.showsContributors = showsContributors
         lrclibEndpointIdentity = LrclibEndpoint.cacheIdentity(defaults.string(forKey: LrclibEndpoint.settingsKey) ?? "")
 #if DEBUG
         if DebugSettingsUIHarness.enabled { return }
@@ -299,6 +303,10 @@ actor LyricsRepository {
         return presentation
     }
 
+    private func cachedLyricsForHost(_ cached: LyricsResult?) -> LyricsResult? {
+        showsContributors ? cached : cached.map(lyricsForImmediateCachedPresentation)
+    }
+
     private func canApplyIvLyricsSyncToCachedResult(
         _ result: LyricsResult,
         settings: AppSettings.Snapshot
@@ -414,7 +422,7 @@ actor LyricsRepository {
         }
 
         var cachedBase: LyricsResult?
-        if let cached = getMemoryCachedLyrics(cacheKey) {
+        if let cached = cachedLyricsForHost(getMemoryCachedLyrics(cacheKey)) {
             let cachedIsrc = IvLyricsUtilities.firstNonEmpty(cached.isrc, track.isrc)
             if !shouldRevalidateCachedResult(cached, settings: settings, resolvedIsrc: cachedIsrc) {
                 log("cache hit: \(track.title) / \(track.artist)")
@@ -437,7 +445,7 @@ actor LyricsRepository {
                 logs.removeAll(keepingCapacity: true)
             }
         }
-        if cachedBase == nil, let diskCached = reusableDiskCachedLyrics(cacheKey) {
+        if cachedBase == nil, let diskCached = cachedLyricsForHost(reusableDiskCachedLyrics(cacheKey)) {
             try checkSyncDataLoad(syncDataLoad)
             putMemoryCachedLyrics(cacheKey, result: diskCached)
             let cachedIsrc = IvLyricsUtilities.firstNonEmpty(diskCached.isrc, track.isrc)
