@@ -65,7 +65,7 @@ assert option.index("guard !chosen else { return }") < option.index("chosen = tr
 menu = (SRC / "LyricsMetaMenuView.swift").read_text()
 # Every list of languages has the names of the app's language, and its search knows the English ones too.
 assert "keywords: $0.name" in declaration((SRC / "SettingsOptions.swift").read_text(), "enum SettingsLanguage")
-assert "[$0.title, $0.value, $0.keywords]" in declaration(sheets, "    private var filtered: [SettingsChoice]")
+assert "[$0.title, $0.value, $0.keywords]" in declaration(sheets, "    private var shown: [SettingsChoice]")
 # A list that finds nothing says so and stays as high as it was.
 assert "if options.isEmpty { SettingsNoResults() }" in option
 assert "guard !long, contentHeight > 0 else { return [.medium, .large] }" in declaration(sheets, "    private var detents: Set<PresentationDetent>")

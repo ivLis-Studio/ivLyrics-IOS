@@ -229,6 +229,18 @@ final class SetupFlowUITests: XCTestCase {
         capture("welcome-picker-cancel-back-theme-still-stable")
     }
 
+    /// The list stands in a sheet, which moves with a finger as well.
+    func testLanguageListScrollsBothWays() {
+        launch("onboarding", language: "de")
+        openLanguagePicker()
+        XCTAssertTrue(app.buttons["Deutsch"].isHittable, "The current language comes first")
+        reveal(app.buttons["Türkçe · Türkisch"], scrollID: "settings.options.scroll")
+        let first = app.buttons["한국어 · Koreanisch"]
+        reveal(first, scrollID: "settings.options.scroll")
+        first.tap()
+        wait { self.welcomeState.contains("ui=ko;savedUI=ko;output=") }
+    }
+
     func testWelcomeBackgroundPauseAndPhaseExit() {
         launch("onboarding")
         wait { self.welcome.label == "안녕하세요" }

@@ -396,21 +396,20 @@ struct SettingsChoiceSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    if scrollsDetail && !detail.isEmpty { SettingsChoiceExplanation(text: detail) }
-                    SettingsChoiceList(options: filtered, selection: selection, onSelect: onSelect)
-                        .padding(.bottom, 12)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                }
-                .accessibilityIdentifier("settings.options.scroll")
-                .scrollDismissesKeyboard(.interactively)
-                .scrollBounceBehavior(.basedOnSize)
-                .onAppear { if long { proxy.scrollTo(selection, anchor: .center) } }
+            ScrollView {
+                if scrollsDetail && !detail.isEmpty { SettingsChoiceExplanation(text: detail) }
+                SettingsChoiceList(options: shown, selection: selection, onSelect: onSelect)
+                    .padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
+            .accessibilityIdentifier("settings.options.scroll")
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .settingsSheetSurface(settings)
         .presentationDetents(detents)
+        // A finger on the list scrolls it. The sheet itself is pulled up by its top.
+        .presentationContentInteraction(.scrolls)
     }
 
     /// Short lists are as tall as their rows. Long ones start at half height and can be pulled up.
@@ -421,9 +420,13 @@ struct SettingsChoiceSheet: View {
         return height < 520 ? [.height(height)] : [.medium, .large]
     }
 
-    private var filtered: [SettingsChoice] {
+    private var shown: [SettingsChoice] {
         let needle = SettingsSearchText.normalized(query)
-        guard !needle.isEmpty else { return options }
+        guard !needle.isEmpty else {
+            // A long list begins with the current choice, so that nobody has to look for it.
+            guard long, let current = options.first(where: { $0.value == selection }) else { return options }
+            return [current] + options.filter { $0.value != selection }
+        }
         return options.filter { SettingsSearchText.normalized([$0.title, $0.value, $0.keywords].joined(separator: " ")).contains(needle) }
     }
 }
