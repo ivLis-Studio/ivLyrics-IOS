@@ -126,6 +126,20 @@ private actor Gate {
         await independentGate.release()
         check(try await independentLoad.value?.trackKey == slow.trackKey, "Import/removal for A must not cancel B's active load")
 
+        let importGate = Gate()
+        let importing = IVLCoreLoader(storageDirectory: root.appendingPathComponent("import-load"), fetchLyrics: { try await importGate.fetch($0) })
+        let keptLoad = Task { try await importing.load(track: slow, allowNetwork: true) }
+        try await wait { await importGate.calls.count == 1 }
+        check((try? await importing.importLocalFile(repeated, track: slow)) == nil, "An unusable file is refused during a load as well")
+        await importGate.release()
+        check((try? await keptLoad.value)??.providerID == "lyricsplus", "A refused file leaves the load for its song running")
+        let endedLoad = Task { try await importing.load(track: slow, allowNetwork: true) }
+        try await wait { await importGate.calls.count == 2 }
+        check(try await importing.importLocalFile(first, track: slow).providerID == "local", "A usable file is imported during a load")
+        await importGate.release()
+        do { _ = try await endedLoad.value; preconditionFailure("A load outlived the import for its song") }
+        catch { check(error is CancellationError, "An accepted file ends the load for its song") }
+
         let cancelGate = Gate()
         let cancellable = IVLCoreLoader(storageDirectory: storage, fetchLyrics: { try await cancelGate.fetch($0) })
         let cancelled = Task { try await cancellable.load(track: slow, allowNetwork: true) }

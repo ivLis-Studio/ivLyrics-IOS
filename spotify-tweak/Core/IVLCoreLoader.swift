@@ -183,7 +183,6 @@ public actor IVLCoreLoader {
 
     public nonisolated func reserveLocalImport(track input: IVLCoreTrack) throws -> IVLCoreImportIntent {
         let track = try input.validatedSnapshot()
-        loads.cancel(trackKey: track.stableKey)
         return IVLCoreImportIntent(track: track, request: store.beginImport(key: track.stableKey))
     }
 
@@ -207,6 +206,8 @@ public actor IVLCoreLoader {
               store.finishImport(key: track.stableKey, request: request) else {
             throw CancellationError()
         }
+        // Not before the file is accepted: a refused one leaves the load for its song running.
+        loads.cancel(trackKey: track.stableKey)
         return try IVLCoreDocument(track: track, result: local)
     }
 

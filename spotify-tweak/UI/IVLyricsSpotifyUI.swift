@@ -154,14 +154,17 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
                 let document = try await loader.load(track: Self.coreTrack(captured), allowNetwork: true)
                 try Task.checkCancellation()
                 guard let self, self.generation == request, self.track?.stableKey == key else { return }
+                self.work = nil
                 self.result = document?.result
                 self.loading = false
-                self.status = self.result?.lines.isEmpty == false ? "" : IVLUIText.noLyrics
+                // Messages about a file chosen meanwhile stay.
+                if self.status == IVLUIText.loading { self.status = self.result?.lines.isEmpty == false ? "" : IVLUIText.noLyrics }
                 self.publish()
             } catch {
                 guard let self, self.generation == request, self.track?.stableKey == key else { return }
+                self.work = nil
                 self.loading = false; self.result = nil
-                self.status = IVLUIText.loadFailed
+                if self.status == IVLUIText.loading { self.status = IVLUIText.loadFailed }
                 self.publish()
             }
         }
@@ -203,7 +206,6 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
             let intent = try loader.reserveLocalImport(track: Self.coreTrack(captured))
             let edit = UUID(); edits[key] = edit
             if track?.stableKey == key {
-                generation = UUID(); work?.cancel(); work = nil
                 loading = true; status = IVLUIText.importing
                 publish()
             }
@@ -218,7 +220,7 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
                     self.publish()
                 } catch {
                     guard let self, self.edits[key] == edit, self.track?.stableKey == key else { return }
-                    self.loading = false; self.status = IVLUIText.importFailed
+                    self.loading = self.work != nil; self.status = IVLUIText.importFailed
                     self.publish()
                 }
             }

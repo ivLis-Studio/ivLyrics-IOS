@@ -48,8 +48,8 @@ original store's atomic writes and latest-operation protection. A UI/Objective-C
 adapter must call `reserveLocalImport(track:)` synchronously before scheduling
 `importLocalFile(_:intent:)`, and call `removeLocalLyrics(track:)` synchronously.
 This preserves user intent order even if async tasks start out of order.
-Import/removal invalidates only a load for the same track; choosing a new track
-for `load` cancels the previous load. By default imports live in
+Import/removal invalidates only a load for the same track, an import once its file is
+accepted; choosing a new track for `load` cancels the previous load. By default imports live in
 `Application Support/ivLyricsSpotify/LocalLyrics`, separate from the standalone
 app's `LocalLyrics` folder. They take priority before any provider work.
 

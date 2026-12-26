@@ -187,6 +187,16 @@ private actor FixtureProvider {
             check(try await restarted.load(track: IVLyricsSpotifyUI.coreTrack(captured)) == nil, "Removal prevents a queued import from resurrecting local lyrics")
             check(owner.result?.providerId == "fixture", "Removal restores provider lyrics")
 
+            owner.updateStateJSON(state("Slow"))
+            try await wait { await fixture.calls.filter { $0 == "Slow" }.count == 2 }
+            owner.importFile(invalidFile, for: owner.track!)
+            try await wait { owner.status == IVLUIText.importFailed }
+            check(owner.loading, "A refused file leaves the running lookup alone")
+            await fixture.release()
+            try? await wait { owner.hasTrackAndLyrics }
+            check(owner.result?.providerId == "fixture" && !owner.loading, "Lyrics still arrive after a refused file")
+            check(captions.first?.text == IVLUIText.importFailed, "The caption still says that the file was refused")
+
             owner.updateStateJSON(state("Empty"))
             try await wait { !owner.loading }
             check(!owner.hasTrackAndLyrics && card.isHidden, "No result restores native fallback readiness")
