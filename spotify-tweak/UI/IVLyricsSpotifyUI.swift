@@ -154,7 +154,7 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
                 let document = try await loader.load(track: Self.coreTrack(captured), allowNetwork: true)
                 try Task.checkCancellation()
                 guard let self, self.generation == request, self.track?.stableKey == key else { return }
-                self.result = try document.map { try JSONDecoder().decode(LyricsResult.self, from: $0.lyricsJSON) }
+                self.result = document?.result
                 self.loading = false
                 self.status = self.result?.lines.isEmpty == false ? "" : IVLUIText.noLyrics
                 self.publish()
@@ -213,7 +213,7 @@ public final class IVLyricsSpotifyUI: NSObject, UIDocumentPickerDelegate {
                     guard let self, self.edits[key] == edit, self.track?.stableKey == key else { return }
                     self.generation = UUID(); self.work?.cancel(); self.work = nil
                     loader.cancelLoading()
-                    self.result = try JSONDecoder().decode(LyricsResult.self, from: document.lyricsJSON)
+                    self.result = document.result
                     self.loading = false; self.status = ""
                     self.publish()
                 } catch {

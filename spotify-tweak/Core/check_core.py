@@ -81,6 +81,7 @@ private actor Gate {
         check(imported.trackKey == track.trackKey && imported.providerID == "local" && imported.lineCount == 2, "Import returns original model JSON with captured identity")
         check(try decoded(imported).lines.first?.text == "첫 줄", "UTF16 source is decoded by the original parser")
         check(try decoded(imported).lines.last?.endTimeMs == 4000, "Original LRC timing survives the boundary")
+        check(try decoded(imported) == imported.result, "The lyrics screen receives what the JSON holds")
         let loaded = try await loader.load(track: track, allowNetwork: true)!
         let callsAfterLocal = await gate.calls
         check(try decoded(loaded).lines.count == 2 && callsAfterLocal.isEmpty, "Local lyrics override optional network lookup")

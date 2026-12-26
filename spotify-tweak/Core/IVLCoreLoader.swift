@@ -41,11 +41,14 @@ public struct IVLCoreDocument: Sendable {
     public let providerID: String
     public let lineCount: Int
     public let lyricsJSON: Data
+    /// The same lyrics for the module's own screens, which would otherwise decode the JSON on the main thread.
+    let result: LyricsResult
 
     init(track: TrackSnapshot, result: LyricsResult) throws {
         trackKey = track.stableKey
         providerID = result.providerId
         lineCount = result.lines.count
+        self.result = result
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         lyricsJSON = try encoder.encode(result)

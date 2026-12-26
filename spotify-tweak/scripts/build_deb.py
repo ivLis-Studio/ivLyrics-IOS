@@ -250,7 +250,7 @@ def build(output: Path) -> Path:
         object_files.append(destination)
     dylib = output / LIBRARY
     run([xcode_tool("swiftc"), "-emit-library", "-parse-as-library", "-module-name", "IVLyricsSpotify",
-         "-swift-version", "5", "-target", TARGET, "-sdk", sdk, "-Onone", "-g",
+         "-swift-version", "5", "-target", TARGET, "-sdk", sdk, "-O", "-g",
          "-module-cache-path", str(output / "module-cache"),
          "-framework", "Foundation", "-framework", "UIKit", "-framework", "CryptoKit", "-framework", "NaturalLanguage",
          "-framework", "Security",

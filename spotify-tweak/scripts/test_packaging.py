@@ -8,6 +8,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 import build_deb
 
@@ -77,6 +78,20 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("--allow-unverified", result.stderr)
         self.assertIn("not been verified on a real device", result.stderr)
+
+    def test_module_is_optimized(self):
+        commands = []
+
+        def record(arguments, *, capture=False):
+            commands.append(arguments)
+            return "tool"
+
+        # Nothing is built, so the build ends where it inspects the library.
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(build_deb, "run", record):
+            with self.assertRaisesRegex(ValueError, "Expected a thin arm64 dylib"):
+                build_deb.build(Path(directory))
+        library = next(command for command in commands if "-emit-library" in command)
+        self.assertEqual([option for option in library if option.startswith("-O")], ["-O"])
 
 
 if __name__ == "__main__":
