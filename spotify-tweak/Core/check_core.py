@@ -99,6 +99,10 @@ private actor Gate {
         do { _ = try await loader.importLocalFile(first, intent: removed); preconditionFailure("Removed import was resurrected") }
         catch { check(error is CancellationError, "Removal invalidates a synchronously reserved import") }
         check(try await loader.load(track: track) == nil, "Removed lyrics remain absent")
+        let repeated = root.appendingPathComponent("repeated.lrc")
+        try Data((String(repeating: "[00:01]", count: 1_100) + String(repeating: "a", count: 1_000)).utf8).write(to: repeated)
+        check((try? await loader.importLocalFile(repeated, track: track)) == nil, "A file that stands for more text than the size limit is refused")
+        check(try await loader.load(track: track) == nil, "A refused file is not saved")
         let network = try await loader.load(track: other, allowNetwork: true)!
         let networkResult = try decoded(network)
         check(network.providerID == "lyricsplus" && networkResult.lines.first?.text == "Provider fixture", "Opt-in calls the provider adapter and preserves its result")

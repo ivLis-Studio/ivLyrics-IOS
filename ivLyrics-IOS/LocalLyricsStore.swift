@@ -4,6 +4,8 @@ import CryptoKit
 /// User imports survive cache clearing and are only removed by an explicit action.
 nonisolated struct LocalLyricsStore: Sendable {
     static let maxBytes = 1024 * 1024
+    /// Far beyond any song. A file within the size limit can hold half a million lines, which take over a gigabyte.
+    static let maxLines = 20_000
     private final class ImportState: @unchecked Sendable {
         let lock = NSLock()
         var requests: [String: UUID] = [:]
@@ -111,6 +113,7 @@ nonisolated struct LocalLyricsStore: Sendable {
             .flatMap { Int64(group($0, 1, text)) } ?? 0
         var timed: [LyricsLine] = []
         var plain: [String] = []
+        var length = 0
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let range = NSRange(line.startIndex..., in: line)
@@ -129,8 +132,12 @@ nonisolated struct LocalLyricsStore: Sendable {
             if times.isEmpty { plain.append(line) }
             else {
                 let words = (line as NSString).substring(from: end).trimmingCharacters(in: .whitespaces)
+                // Every time repeats the text of its line, so a small file can stand for gigabytes.
+                length += times.count * words.utf16.count
+                guard length <= maxBytes else { throw ImportError.invalid }
                 timed += times.map { LyricsLine(startTimeMs: $0, endTimeMs: $0, text: words) }
             }
+            guard timed.count + plain.count <= maxLines else { throw ImportError.invalid }
         }
         let synced = !timed.isEmpty
         // Keep duplicate timestamps in file order (for bilingual LRC).

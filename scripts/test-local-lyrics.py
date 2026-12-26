@@ -75,6 +75,14 @@ try check(LocalLyricsStore.parse("[ti:Song]\nHello\rWorld", durationMs: 0).lines
 for text in ["", " \n", "[ti:Song]\n[ar:Artist]", "[00:01]\n[00:02] "] {
     try rejects { _ = try LocalLyricsStore.parse(text, durationMs: 0) }
 }
+// Every time repeats the text of its line, so the size of the file does not bound the lyrics.
+let chorus = String(repeating: "[00:01.00]", count: 40) + String(repeating: "Sing it once more ", count: 20)
+try check(LocalLyricsStore.parse(String(repeating: chorus + "\n", count: 20), durationMs: 0).lines.count == 800)
+try check(LocalLyricsStore.parse(String(repeating: "Spoken\n", count: 20_000), durationMs: 0).lines.count == 20_000)
+let repeated = String(repeating: "[00:01]", count: 1_100) + String(repeating: "a", count: 1_000)
+for text in [repeated, String(repeating: "a\n", count: 20_001), String(repeating: "[00:01]", count: 20_001) + "a"] {
+    try rejects { _ = try LocalLyricsStore.parse(text, durationMs: 0) }
+}
 for encoding in [String.Encoding.utf8, .utf16LittleEndian, .utf16BigEndian] {
     let bom: [UInt8] = encoding == .utf8 ? [0xef, 0xbb, 0xbf] : encoding == .utf16LittleEndian ? [0xff, 0xfe] : [0xfe, 0xff]
     let data = Data(bom) + lrc.data(using: encoding)!
@@ -142,6 +150,14 @@ let firstDeadline = ProcessInfo.processInfo.systemUptime + 3
 while model.toasts.isEmpty && ProcessInfo.processInfo.systemUptime < firstDeadline { try await Task.sleep(nanoseconds: 1_000_000) }
 try check(model.displayed.providerId == "local" && model.displayed.lines.first?.text == "First")
 try check(model.reloads == 1 && model.toasts == ["lyrics.local.saved"])
+let repeatedFile = root.appendingPathComponent("repeated.lrc")
+try Data(repeated.utf8).write(to: repeatedFile)
+model.toasts = []
+model.importLocalLyrics(from: repeatedFile, for: track)
+let repeatedDeadline = ProcessInfo.processInfo.systemUptime + 3
+while model.toasts.isEmpty && ProcessInfo.processInfo.systemUptime < repeatedDeadline { try await Task.sleep(nanoseconds: 1_000_000) }
+try check(model.reloads == 1 && model.toasts == ["lyrics.local.error"])
+try check(store.load(key: track.stableKey, durationMs: 3000)?.lines.first?.text == "First")
 let relaunched = ImportProbe(store: freshStore, track: track)
 relaunched.reloadLyrics(bypassCache: false)
 try check(relaunched.displayed.providerId == "local" && relaunched.displayed.lines.first?.text == "First")
