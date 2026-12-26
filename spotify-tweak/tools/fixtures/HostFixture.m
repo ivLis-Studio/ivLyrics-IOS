@@ -241,6 +241,12 @@ int main(int argc, const char **argv) {
         UIView *wideTree = [UIView new]; for (NSUInteger index = 0; index < 300; index++) [wideTree addSubview:[UIView new]];
         [full addSubview:wideTree]; [full layoutSubviews]; CHECK(!fullNative.hidden && lyricsRegion.subviews.count == 1, "node budget fails safely");
         [full removeSubview:wideTree]; [full layoutSubviews]; CHECK(fullNative.hidden && !header.hidden && !controls.hidden && !footer.hidden, "safe subtree recovery never hides controls");
+        UIView *deepLyrics = [UIView new], *deepCursor = deepLyrics; [lyricsRegion addSubview:deepLyrics];
+        for (NSUInteger index = 0; index < 9; index++) { UIView *child = [UIView new]; [deepCursor addSubview:child]; deepCursor = child; }
+        [full layoutSubviews]; CHECK(fullNative.hidden && deepLyrics.hidden && lyricsRegion.subviews.count == 3, "deep native lyrics keep the overlay");
+        for (NSUInteger index = 0; index < 300; index++) [deepLyrics addSubview:[UIView new]];
+        [full layoutSubviews]; CHECK(fullNative.hidden && deepLyrics.hidden && lyricsRegion.subviews.count == 3, "many native lyric rows keep the overlay");
+        [lyricsRegion removeSubview:deepLyrics];
         state.track.URI = [NSURL URLWithString:@"spotify:episode:5RCOXpwf6rpZi6HGRACY3S"]; Changed(player, state);
         CHECK(ui.disconnects == 1 && !fullNative.hidden && !visible.hidden && hidden.hidden, "non-song disconnect restores all containers");
         NSUInteger previousSeeks = seekCalls; seekHandler(1000); CHECK(seekCalls == previousSeeks, "disconnected seek rejected");

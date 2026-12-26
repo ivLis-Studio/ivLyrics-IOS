@@ -230,6 +230,7 @@ static UIView *IVLFindFullscreenLyrics(UIView *root) {
         if (object_getClass(view) == lyricsClass) {
             if (found) return nil;
             found = view;
+            continue; // Its contents are replaced with it, so they don't count.
         }
         for (UIView *child in view.subviews) {
             if (IVLIsOwnedView(child)) continue;

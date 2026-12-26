@@ -191,7 +191,7 @@
     "time_unit": "Seconds are an inferred playback convention converted to/from UI milliseconds. Metadata encodings prove double only; real-device unit confirmation remains required.",
     "ui_owned_view_prefix": "ivlyrics.spotify.",
     "fallback": "All version/ABI gates checked before any hook; native direct-child hidden values restored whenever lyrics are not ready; entry opens only on user action.",
-    "fullscreen_content_boundary": "The original FullscreenView.layoutSubviews runs first. Search its public UIView subviews for exactly one instance of the verified LyricsView class, at most 8 levels and 256 nodes; skip ivlyrics-owned descendants. Attach/hide only inside that content view. Native header, playback controls, footer and progress siblings remain untouched. No candidate, duplicates or traversal truncation restore the prior region and detach only our overlay."
+    "fullscreen_content_boundary": "The original FullscreenView.layoutSubviews runs first. Search its public UIView subviews for exactly one instance of the verified LyricsView class, at most 8 levels and 256 nodes; skip ivlyrics-owned descendants and the contents of a found LyricsView. Attach/hide only inside that content view. Native header, playback controls, footer and progress siblings remain untouched. No candidate, duplicates or traversal truncation restore the prior region and detach only our overlay."
   },
   "not_verified": [
     "Actual Spotify launch and injection",
@@ -204,7 +204,7 @@
   "validation": {
     "command": "python3 spotify-tweak/tools/check_host_hooks.py",
     "synthetic_scenarios": 10,
-    "assertions": 190,
+    "assertions": 192,
     "ios_arm64": "Xcode clang syntax-only validation passed; full package build handled separately"
   }
 }
