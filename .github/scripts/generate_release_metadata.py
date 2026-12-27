@@ -23,6 +23,9 @@ REPOSITORY = "ivLis-Studio/ivLyrics-IOS"
 BUNDLE_IDENTIFIER = "kr.ivlis.ivlyrics.ios"
 SOURCE_PATH = Path("altstore-source.json")
 TEMPLATE_PATH = Path(".github/release-notes-template.md")
+# Notes written for one release, named after its tag. A release with many changes takes
+# the AI longer than its server keeps a request open.
+WRITTEN_NOTES_DIR = Path(".github/release-notes")
 ICON_URL = (
     "https://raw.githubusercontent.com/ivLis-Studio/ivLyrics-IOS/main/"
     "ivLyrics-IOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
@@ -644,6 +647,21 @@ def ai_release_content(current_tag, previous, ipa, commits, stat_text):
     return {}
 
 
+def written_release_content(tag):
+    path = WRITTEN_NOTES_DIR / f"{tag}.json"
+    if not path.is_file():
+        return {}
+    content = json.loads(path.read_text(encoding="utf-8"))
+    for language in ("ko", "en"):
+        notes = content.get(language) or {}
+        sections = notes.get("sections")
+        if not notes.get("summary") or not sections or not all(
+            section.get("title") and section.get("items") for section in sections
+        ):
+            raise RuntimeError(f"{path} needs a summary and sections with items in {language}.")
+    return content
+
+
 def markdown_sections(sections, fallback_title, fallback_text):
     rendered = []
     for section in sections:
@@ -653,6 +671,9 @@ def markdown_sections(sections, fallback_title, fallback_text):
             continue
         bullets = []
         for item in items:
+            if isinstance(item, str):
+                bullets.append(f"- {item.strip()}")
+                continue
             item_title = str(item.get("title") or "").strip()
             details = str(item.get("details") or "").strip()
             if item_title and details:
@@ -828,7 +849,7 @@ def main():
     current_ref = resolve_ref(current_tag)
     stat_text = git_diff_stat(previous, current_ref)
     commits = release_commits(previous, current_ref)
-    content = ai_release_content(
+    content = written_release_content(current_tag) or ai_release_content(
         current_tag, previous, ipa, commits, stat_text
     )
     require_ai = os.environ.get("RELEASE_NOTES_REQUIRE_AI", "").strip().lower() in {"1", "true", "yes"}

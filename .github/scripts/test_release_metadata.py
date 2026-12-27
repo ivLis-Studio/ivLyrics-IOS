@@ -155,6 +155,28 @@ class AIReleaseNotesTest(unittest.TestCase):
         self.assert_safe_logs()
         self.assert_ai_notes()
 
+    def test_notes_written_for_the_release_need_no_ai(self):
+        written = {
+            language: {"summary": summary, "sections": [{"title": title, "items": [item]}]}
+            for language, summary, title, item in (
+                ("ko", "직접 쓴 요약", "가사", "가사가 제때 나옵니다."),
+                ("en", "Written summary", "Lyrics", "Lyrics stay in time."),
+            )
+        }
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(release, "WRITTEN_NOTES_DIR", Path(directory)):
+            path = Path(directory) / "v1.2.3.json"
+            path.write_text(json.dumps(written), encoding="utf-8")
+            release.main()
+
+            notes = (self.out_dir / "release-notes.md").read_text(encoding="utf-8")
+            self.assertIn("### 요약\n직접 쓴 요약\n\n### 가사\n- 가사가 제때 나옵니다.\n", notes)
+            self.assertIn("### Summary\nWritten summary\n\n### Lyrics\n- Lyrics stay in time.\n", notes)
+
+            path.write_text(json.dumps({"ko": written["ko"]}), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "in en"):
+                release.main()
+        self.urlopen.assert_not_called()
+
     def test_permanent_http_errors_do_not_retry(self):
         for status in (400, 401, 403):
             with self.subTest(status=status):
