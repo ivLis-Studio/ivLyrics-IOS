@@ -1,0 +1,152 @@
+{
+  "ko": {
+    "summary": "설정 화면을 처음부터 새로 만들었고, 곡이 바뀔 때 앨범 아트와 배경이 부드럽게 이어집니다. 2.0.28 이후에 모은 수정 50여 개를 함께 담았습니다.",
+    "sections": [
+      {
+        "title": "업데이트한 뒤 확인해 주세요",
+        "items": [
+          "AI 모델을 직접 고르지 않았다면 새 기본 모델을 씁니다. Gemini는 3.5 Flash-Lite, ChatGPT는 GPT-6 Luna, Claude는 Sonnet 5.6, OpenRouter는 최신 Claude Sonnet, Groq는 GPT-OSS 120B입니다. 예전 기본 모델은 제공이 끝났거나 곧 끝납니다."
+        ]
+      },
+      {
+        "title": "설정",
+        "items": [
+          "메뉴마다 한 화면으로 정리했습니다. 가사 제공자와 AI 제공자는 쓰는 것과 꺼 둔 것으로 나누어 보여 주고, 손잡이나 VoiceOver로 순서를 바꿉니다.",
+          "곡 조사, 문화 해설, 모션 가사 연출을 맡을 AI 제공자를 AI 화면에서 따로 고릅니다. 제공자 화면을 열어 본다고 해서 바뀌지 않습니다.",
+          "곡 메뉴, 가사 검색, 곡 조사, 업데이트 안내가 시스템 시트로 열립니다. 업데이트 안내에는 바뀐 내용만 나옵니다.",
+          "언어 목록은 그 언어로 쓴 이름으로도 검색됩니다.",
+          "큰 글씨와 오른쪽에서 왼쪽으로 쓰는 언어에서도 모든 설정을 쓸 수 있습니다."
+        ]
+      },
+      {
+        "title": "플레이어",
+        "items": [
+          "곡이 바뀌면 앨범 아트, 제목, 배경이 이전 곡에서 자연스럽게 이어집니다.",
+          "재생 막대를 끄는 동안 시간이 손가락을 따라가고, 막대를 누르기 쉬워졌습니다.",
+          "번역을 만드는 동안 부르고 있는 줄이 아래로 밀리지 않습니다.",
+          "작은 iPhone을 가로로 돌려도 재생 버튼이 잘리지 않습니다. 글씨를 키워도 곡 제목이 잘리지 않습니다.",
+          "iOS의 동작 줄이기를 켜면 플레이어 배경도 움직이지 않습니다.",
+          "아랍어와 페르시아어로 쓰는 iPhone에서 버튼과 시간의 순서, 제목과 LP의 방향을 바로잡았습니다."
+        ]
+      },
+      {
+        "title": "가사",
+        "items": [
+          "가사가 없는 곡을 재생할 때마다 모든 서버에 다시 묻지 않습니다. 나중에 등록된 가사는 30분에서 하루 사이에 다시 확인해 저절로 나타납니다. 바로 찾으려면 곡 메뉴의 LRCLIB 수동 검색이나 설정의 현재 곡 다시 불러오기를 쓰세요.",
+          "LRC 파일의 [offset:] 값이 반대로 적용되던 문제를 고쳤습니다. 전에 가져온 파일은 다시 가져와야 바뀝니다.",
+          "내 파일이나 지역에 따라 다른 ID로 재생되는 곡에서 가사를 3초마다 다시 불러오던 문제를 고쳤습니다.",
+          "잘못된 시각이 적힌 공유 가사 때문에 앱이 꺼지던 문제를 고쳤습니다.",
+          "곡을 넘기면 커뮤니티 싱크가 5분 동안 나오지 않던 문제를 고쳤습니다.",
+          "히브리어 노래방 가사가 읽는 순서대로 나옵니다. 앱을 아랍어나 페르시아어로 써도 다른 언어 가사가 뒤집히지 않습니다.",
+          "모션 가사에서 단어의 빛이 잘리지 않습니다."
+        ]
+      },
+      {
+        "title": "영상 배경과 LP",
+        "items": [
+          "iOS가 백그라운드에서 영상을 정리한 뒤에도 앱으로 돌아오면 영상 배경이 다시 나옵니다.",
+          "연결이 느려도 LP의 앨범 커버가 나옵니다."
+        ]
+      },
+      {
+        "title": "Spotify 연결",
+        "items": [
+          "곡이 바뀌는 순간 로그인이 풀리던 문제를 고쳤습니다. 취소한 로그인도 바로 다시 시작할 수 있습니다.",
+          "로그인 창을 열 수 없을 때 앱이 꺼지지 않습니다."
+        ]
+      },
+      {
+        "title": "성능과 배터리",
+        "items": [
+          "PIP만 보이는 동안 숨은 플레이어를 다시 그리지 않습니다.",
+          "커뮤니티 싱크 목록에서 새로 바뀐 파일만 받습니다.",
+          "현재 곡의 캐시를 지울 때 앱이 멈추지 않습니다."
+        ]
+      },
+      {
+        "title": "보안",
+        "items": [
+          "API 키와 로그인 토큰을 기기의 임시 파일에 남기지 않습니다. 이전 버전이 남긴 기록은 같은 주소를 다시 쓸 때 지웁니다.",
+          "API 키를 처음 설정한 주소 밖으로 보내지 않습니다.",
+          "Spotify 로그인은 ivLyrics에서 시작했을 때만 받아들입니다.",
+          "Local AI 모델은 공개된 파일과 정확히 같을 때만 저장합니다."
+        ]
+      }
+    ]
+  },
+  "en": {
+    "summary": "The settings are completely redesigned, and the cover and background fade from one song into the next. More than 50 changes since 2.0.28 are included.",
+    "sections": [
+      {
+        "title": "Please check after updating",
+        "items": [
+          "If you never chose an AI model yourself, a new default is used. That is 3.5 Flash-Lite for Gemini, GPT-6 Luna for ChatGPT, Sonnet 5.6 for Claude, the latest Claude Sonnet for OpenRouter and GPT-OSS 120B for Groq. The old defaults have been retired or soon will be."
+        ]
+      },
+      {
+        "title": "Settings",
+        "items": [
+          "Each menu is one page now. Lyrics and AI providers are listed by whether they are in use, and a handle or VoiceOver puts them into order.",
+          "The AI provider for song research, cultural notes and the direction of motion lyrics is chosen on the AI page. Opening the page of a provider no longer changes it.",
+          "The song menu, lyrics search, research and update notices open as system sheets. An update notice shows only what changed.",
+          "Languages are also found by their own names.",
+          "All settings work with large text and right-to-left languages."
+        ]
+      },
+      {
+        "title": "Player",
+        "items": [
+          "The cover, the title and the background fade from one song into the next.",
+          "The times follow your finger while you drag the progress bar, and the bar is easier to touch.",
+          "The line being sung no longer jumps down while a translation is generated.",
+          "The playback buttons are no longer cut off in landscape on small iPhones, and larger text no longer cuts off the song title.",
+          "The player background holds still when Reduce Motion is on in iOS.",
+          "On iPhones set to Arabic or Persian, the buttons and times are in playing order, and titles and the record face the right way."
+        ]
+      },
+      {
+        "title": "Lyrics",
+        "items": [
+          "A song without lyrics no longer asks every server at each play. Lyrics that are added later appear by themselves, because the song is checked again after 30 minutes to a day. To find them right away, use Manual LRCLIB Search in the song menu or Reload Current Track in the settings.",
+          "The [offset:] value of LRC files was applied in the wrong direction. Files imported before need to be imported again.",
+          "Lyrics are no longer reloaded every three seconds for your own files and for songs that play under another ID in your country.",
+          "Shared lyrics with impossible times no longer close the app.",
+          "Skipping a song no longer turns community sync off for five minutes.",
+          "Hebrew karaoke lines appear in reading order. Lyrics in other scripts are no longer reversed when the app is set to Arabic or Persian.",
+          "Word glows in motion lyrics are no longer cut off."
+        ]
+      },
+      {
+        "title": "Video background and LP",
+        "items": [
+          "The video background comes back when you return to the app after iOS has cleared it.",
+          "The cover of the LP appears on slow connections."
+        ]
+      },
+      {
+        "title": "Spotify connection",
+        "items": [
+          "The sign-in is no longer lost when a new song starts, and a cancelled sign-in can be started again right away.",
+          "The app no longer closes when the sign-in page cannot open."
+        ]
+      },
+      {
+        "title": "Performance and battery",
+        "items": [
+          "The hidden player is no longer drawn while only picture in picture is visible.",
+          "Only new files of the community sync list are downloaded.",
+          "Clearing the cache of the current song no longer freezes the app."
+        ]
+      },
+      {
+        "title": "Security",
+        "items": [
+          "API keys and sign-in tokens are no longer kept in temporary files on the device. What an earlier version left is removed when the same address is used again.",
+          "API keys are no longer sent beyond the address you configured.",
+          "A Spotify sign-in is only accepted when ivLyrics started it.",
+          "Local AI models are only saved when they match the published files exactly."
+        ]
+      }
+    ]
+  }
+}
