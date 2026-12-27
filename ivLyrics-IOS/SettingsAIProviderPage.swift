@@ -62,6 +62,24 @@ private struct SettingsAIConnection: View {
         })
     }
 
+    /// The model that is asked. The default keeps its saved name until another one is chosen.
+    private var modelName: Binding<String> {
+        Binding(get: { provider.requestModel(draft.model, baseUrl: draft.baseUrl) }, set: { value in
+            guard value != provider.requestModel(draft.model, baseUrl: draft.baseUrl) else { return }
+            field(\.model).wrappedValue = value
+        })
+    }
+
+    /// Another server is asked for the model that this page shows.
+    private var address: Binding<String> {
+        Binding(get: { draft.baseUrl }, set: { value in
+            if !provider.isDefaultModel(draft.model, baseUrl: value) {
+                draft.model = provider.requestModel(draft.model, baseUrl: draft.baseUrl)
+            }
+            field(\.baseUrl).wrappedValue = value
+        })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { sections }
     }
@@ -78,10 +96,10 @@ private struct SettingsAIConnection: View {
                 }
                 .settingsRow("connection.field.api_key")
                 if !provider.translationOnly {
-                    SettingsModelRow(model: field(\.model), configuration: configuration)
+                    SettingsModelRow(model: modelName, configuration: configuration)
                         .settingsRow("connection.field.model")
                     SettingsStackRow(title: settings.t("field.base_url")) {
-                        SettingsTextField(title: settings.t("field.base_url"), prompt: provider.defaultBaseUrl, text: field(\.baseUrl),
+                        SettingsTextField(title: settings.t("field.base_url"), prompt: provider.defaultBaseUrl, text: address,
                                           kind: .address, identifier: "settings.ai.base_url")
                     }
                     .settingsRow("connection.field.base_url")

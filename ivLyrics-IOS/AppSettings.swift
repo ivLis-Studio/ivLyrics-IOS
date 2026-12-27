@@ -140,11 +140,11 @@ final class AppSettings: ObservableObject {
     static let defaultLyricsProviderOrder = lyricsProviders.map(\.id)
 
     static let providers: [Provider] = [
-        Provider(id: "gemini", label: "Google Gemini", description: "Google AI Studio API 사용", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", defaultModel: "gemini-2.5-flash", apiKeyURL: "https://aistudio.google.com/apikey"),
-        Provider(id: "chatgpt", label: "OpenAI ChatGPT", description: "OpenAI 호환 API 지원", defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", apiKeyURL: "https://platform.openai.com/api-keys"),
-        Provider(id: "claude", label: "Anthropic Claude", description: "Claude Messages API 사용", defaultBaseUrl: "https://api.anthropic.com/v1", defaultModel: "claude-sonnet-4-20250514", apiKeyURL: "https://console.anthropic.com/settings/keys"),
-        Provider(id: "openrouter", label: "OpenRouter", description: "여러 AI 모델 라우팅", defaultBaseUrl: "https://openrouter.ai/api/v1", defaultModel: "anthropic/claude-3.5-sonnet", apiKeyURL: "https://openrouter.ai/keys"),
-        Provider(id: "groq", label: "Groq", description: "빠른 OpenAI 호환 추론", defaultBaseUrl: "https://api.groq.com/openai/v1", defaultModel: "llama-3.3-70b-versatile", apiKeyURL: "https://console.groq.com/keys"),
+        Provider(id: "gemini", label: "Google Gemini", description: "Google AI Studio API 사용", defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta", defaultModel: "gemini-2.5-flash", successor: "gemini-3.5-flash-lite", apiKeyURL: "https://aistudio.google.com/apikey"),
+        Provider(id: "chatgpt", label: "OpenAI ChatGPT", description: "OpenAI 호환 API 지원", defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", successor: "gpt-6-luna", apiKeyURL: "https://platform.openai.com/api-keys"),
+        Provider(id: "claude", label: "Anthropic Claude", description: "Claude Messages API 사용", defaultBaseUrl: "https://api.anthropic.com/v1", defaultModel: "claude-sonnet-4-20250514", successor: "claude-sonnet-5-6", apiKeyURL: "https://console.anthropic.com/settings/keys"),
+        Provider(id: "openrouter", label: "OpenRouter", description: "여러 AI 모델 라우팅", defaultBaseUrl: "https://openrouter.ai/api/v1", defaultModel: "anthropic/claude-3.5-sonnet", successor: "~anthropic/claude-sonnet-latest", apiKeyURL: "https://openrouter.ai/keys"),
+        Provider(id: "groq", label: "Groq", description: "빠른 OpenAI 호환 추론", defaultBaseUrl: "https://api.groq.com/openai/v1", defaultModel: "llama-3.3-70b-versatile", successor: "openai/gpt-oss-120b", apiKeyURL: "https://console.groq.com/keys"),
         Provider(id: "perplexity", label: "Perplexity", description: "Agent API 사용", defaultBaseUrl: "https://api.perplexity.ai", defaultModel: PerplexityAgentAPI.defaultModel, apiKeyURL: "https://www.perplexity.ai/settings/api"),
         Provider(id: "pollinations", label: "Pollinations.ai", description: "Pollinations OpenAI 호환 API", defaultBaseUrl: "https://gen.pollinations.ai", defaultModel: "openai", apiKeyURL: "https://enter.pollinations.ai"),
         Provider(id: "paxsenix", label: "paxsenix", description: "OpenAI 호환 API 서버", defaultBaseUrl: PaxsenixAIProvider.baseURL, defaultModel: "", apiKeyURL: PaxsenixAIProvider.dashboardURL),
@@ -2179,6 +2179,11 @@ final class AppSettings: ObservableObject {
             return copy
         }
 
+        /// model as the provider knows it today. The keys of saved results hold model itself.
+        var requestModel: String { provider.requestModel(model, baseUrl: baseUrl) }
+        /// The app chose the model, so it may also choose how long that one thinks.
+        var usesDefaultModel: Bool { provider.isDefaultModel(model, baseUrl: baseUrl) }
+
         /// Whether this provider can write what only one provider is asked for: research, cultural notes, the direction
         /// of motion lyrics and the timing of a pronunciation.
         var canResearch: Bool {
@@ -2539,7 +2544,11 @@ final class AppSettings: ObservableObject {
         var label: String
         var description: String
         var defaultBaseUrl: String
+        /// Saved until the user chooses another model. The keys of every cached translation hold
+        /// this name, so it stays when the provider retires the model.
         var defaultModel: String
+        /// What the default model stands for since the provider retired it.
+        var successor: String = ""
         var apiKeyURL: String
         /// Translates and does nothing else: the keyless translators, Local AI and DeepL.
         var translationOnly: Bool { !pronunciationOnly && (isKeyless || isLocal || id == "deepl") }
@@ -2554,6 +2563,17 @@ final class AppSettings: ObservableObject {
         /// A prompt-driven AI provider (API key and model) that can take every AI task. For the
         /// providers that existed before Pronunciation Lab this is exactly !translationOnly.
         var answersPrompts: Bool { !translationOnly && !pronunciationOnly }
+
+        /// The model a request asks for. Another server may still serve one of the same name.
+        func requestModel(_ saved: String, baseUrl: String) -> String {
+            isDefaultModel(saved, baseUrl: baseUrl) && !successor.isEmpty ? successor : saved
+        }
+
+        func isDefaultModel(_ saved: String, baseUrl: String) -> Bool {
+            var address = baseUrl.trimmed
+            while address.hasSuffix("/") { address.removeLast() }
+            return (address.isEmpty || address == defaultBaseUrl) && saved.trimmed == defaultModel
+        }
     }
 
     struct AIProviderProfile: Codable, Hashable, Sendable {

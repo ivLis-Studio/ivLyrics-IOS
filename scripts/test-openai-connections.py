@@ -14,6 +14,7 @@ def section(source, start, end):
     return source[source.index(start):source.index(end, source.index(start))]
 
 
+models = section(settings, "        func requestModel(", "    struct AIProviderProfile:").rstrip().removesuffix("}")
 profile = section(settings, "    struct AIProviderProfile:", "    struct LyricsProvider:")
 storage = section(settings, "    var openAIConnections:", "    private func syncLegacyKeylessProvider(").replace("private func saveAIProviderProfileFromPublished", "func saveAIProviderProfileFromPublished")
 snapshot = section(settings, "        var hasApiKey:", "        var hasKeylessTranslationProvider:")
@@ -29,10 +30,11 @@ enum IvLyricsUtilities {
 }
 final class AppSettings {
     struct Provider: Hashable, Sendable {
-        var id: String; var defaultBaseUrl = "https://api.openai.com/v1"; var defaultModel = "primary"
+        var id: String; var defaultBaseUrl = "https://api.openai.com/v1"; var defaultModel = "primary"; var successor = ""
         var translationOnly: Bool { id == "deepl" }
         var isKeyless: Bool { false }
         var answersPrompts: Bool { !translationOnly }
+        // MODELS
     }
     static func providerById(_ id: String) -> Provider { Provider(id: id) }
     static func aiProviderById(_ id: String) -> Provider? { Provider(id: id) }
@@ -60,7 +62,7 @@ struct Runner {
     }
 }
 '''
-for marker, value in [("PROFILE", profile), ("STORAGE", storage), ("SNAPSHOT", snapshot), ("HELPER", helper), ("CACHE", cache)]:
+for marker, value in [("MODELS", models), ("PROFILE", profile), ("STORAGE", storage), ("SNAPSHOT", snapshot), ("HELPER", helper), ("CACHE", cache)]:
     fixtures = fixtures.replace("// " + marker, value)
 checks = r'''
 import Foundation

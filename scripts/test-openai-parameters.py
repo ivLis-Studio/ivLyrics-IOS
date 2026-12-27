@@ -58,6 +58,8 @@ enum AppSettings {
         var apiKeys = "sk-fixture-secret", pollinationsAccessToken = ""
         var baseUrl: String, model: String
         var maxTokens = 4096, temperature = 0.3
+        var requestModel: String { model }
+        let usesDefaultModel = false
     }
 }
 // STATUS

@@ -31,6 +31,8 @@ on:
       - 'scripts/test-research-stream.py'
       - 'ivLyrics-IOS/PollinationsAuthClient.swift'
       - 'scripts/test-provider-credentials.py'
+      - 'scripts/test-default-models.py'
+      - 'scripts/test-gemini-config.py'
       - 'scripts/test-same-language-lyrics.py'
       - 'scripts/fixtures/same-language-lyrics.json'
       - 'ivLyrics-IOS/PronunciationFirst.swift'
@@ -134,6 +136,8 @@ on:
       - 'scripts/test-research-stream.py'
       - 'ivLyrics-IOS/PollinationsAuthClient.swift'
       - 'scripts/test-provider-credentials.py'
+      - 'scripts/test-default-models.py'
+      - 'scripts/test-gemini-config.py'
       - 'scripts/test-same-language-lyrics.py'
       - 'scripts/fixtures/same-language-lyrics.json'
       - 'ivLyrics-IOS/PronunciationFirst.swift'
@@ -292,6 +296,8 @@ jobs:
           python3 scripts/test-same-language-lyrics.py
           python3 scripts/test-local-lyrics.py
           python3 scripts/test-ai-models.py
+          python3 scripts/test-default-models.py
+          python3 scripts/test-gemini-config.py
           python3 scripts/test-provider-credentials.py
           python3 scripts/test-openai-connections.py
           python3 scripts/test-openai-parameters.py

@@ -542,7 +542,7 @@ actor AiLyricsRepository {
                                 )
                             }
                             guard let providerSettings = settings.selectingAIProvider(providerId) else { continue }
-                            log("ai pronunciation attempt: provider=\(provider.label) / model=\(providerSettings.model)")
+                            log("ai pronunciation attempt: provider=\(provider.label) / model=\(providerSettings.requestModel)")
                             return try await loadSupplementValuesStreamFirst(
                                 prompt: prompt,
                                 settings: providerSettings,
@@ -670,7 +670,7 @@ actor AiLyricsRepository {
                                   providerSettings.hasApiKey,
                                   providerSettings.hasModel {
                             await providerUpdate?(task, provider.label)
-                            log("ai translation attempt: provider=\(provider.label) / model=\(providerSettings.model)")
+                            log("ai translation attempt: provider=\(provider.label) / model=\(providerSettings.requestModel)")
                             resolvedValues = try await loadSupplementValuesStreamFirst(
                                 prompt: prompt,
                                 settings: providerSettings,
@@ -872,7 +872,7 @@ actor AiLyricsRepository {
                         log("metadata translation skipped: provider=\(provider.label) is not fully configured")
                         continue
                     }
-                    log("ai metadata attempt: provider=\(provider.label) / model=\(providerSettings.model)")
+                    log("ai metadata attempt: provider=\(provider.label) / model=\(providerSettings.requestModel)")
                     translation = try await withOpenAIConnections(settings: providerSettings) { connection in
                         let raw = try await callProviderRaw(
                             prompt: buildMetadataTranslationPrompt(title: title, artist: artist, lang: targetLang),
@@ -949,7 +949,7 @@ actor AiLyricsRepository {
             return TmiResponse(trackKey: trackKey, info: nil, errorMessage: "status.ai_model_needed", logs: logs)
         }
 
-        log("ai tmi: provider=\(settings.provider.label) / model=\(settings.model) / target=\(targetLang)")
+        log("ai tmi: provider=\(settings.provider.label) / model=\(settings.requestModel) / target=\(targetLang)")
         do {
             let info = try await withOpenAIConnections(settings: settings, reset: {
                 await partialUpdate?(nil, false, true)
@@ -1760,7 +1760,7 @@ actor AiLyricsRepository {
     }
 
     private func callGemini(prompt: String, settings: AppSettings.Snapshot, apiKey: String) async throws -> String {
-        let endpoint = trimRight(settings.baseUrl, "/") + "/models/" + urlPath(settings.model) + ":generateContent?key=" + IvLyricsUtilities.urlEncode(apiKey)
+        let endpoint = trimRight(settings.baseUrl, "/") + "/models/" + urlPath(settings.requestModel) + ":generateContent?key=" + IvLyricsUtilities.urlEncode(apiKey)
         let body = geminiBody(prompt: prompt, settings: settings)
         let response = try await postJson(endpoint, body: body, headers: ["Content-Type": "application/json"])
         let root = try jsonObject(response)
@@ -1801,7 +1801,7 @@ actor AiLyricsRepository {
         maxTokens: Int,
         onDelta: ((String) async -> Void)? = nil
     ) async throws -> String {
-        let endpoint = trimRight(settings.baseUrl, "/") + "/models/" + urlPath(settings.model) + ":streamGenerateContent?alt=sse&key=" + IvLyricsUtilities.urlEncode(apiKey)
+        let endpoint = trimRight(settings.baseUrl, "/") + "/models/" + urlPath(settings.requestModel) + ":streamGenerateContent?alt=sse&key=" + IvLyricsUtilities.urlEncode(apiKey)
         var body = geminiBody(prompt: prompt, settings: settings, maxTokens: maxTokens)
         if webSearch { body["tools"] = [["google_search": [:]]] }
         return try await postJsonSse(endpoint, body: body, headers: ["Content-Type": "application/json"], onDelta: onDelta) { _, data in
@@ -1818,9 +1818,14 @@ actor AiLyricsRepository {
     }
 
     private func geminiBody(prompt: String, settings: AppSettings.Snapshot, maxTokens: Int) -> [String: Any] {
-        var config: [String: Any] = ["maxOutputTokens": maxTokens, "temperature": settings.temperature]
-        let model = settings.model.replacingOccurrences(of: #"^models/"#, with: "", options: .regularExpression).lowercased()
-        if model.range(of: #"^gemini-3[.-]"#, options: .regularExpression) != nil {
+        var config: [String: Any] = ["maxOutputTokens": maxTokens]
+        let model = settings.requestModel.replacingOccurrences(of: #"^models/"#, with: "", options: .regularExpression).lowercased()
+        // Gemini 3.5 and later no longer take a temperature.
+        if model.range(of: #"^gemini-(?!(?:[12]\.|3-|3\.[0-4]\b))"#, options: .regularExpression) == nil {
+            config["temperature"] = settings.temperature
+        }
+        // Later generations have names (gemini-helium) or think at length by default (gemini-4-neon).
+        if model.range(of: #"^gemini-(?:3[.-]|[4-9]|[a-z])"#, options: .regularExpression) != nil {
             let supportsMinimal = model.range(of: #"^gemini-3\.(1|5)-flash-lite($|-)"#, options: .regularExpression) != nil
             config["thinkingConfig"] = ["thinkingLevel": supportsMinimal ? "minimal" : "low"]
         } else if model.range(of: #"^gemini-2\.5-flash($|-)"#, options: .regularExpression) != nil {
@@ -1880,7 +1885,10 @@ actor AiLyricsRepository {
     ) async throws -> String {
         let endpoint = trimRight(settings.baseUrl, "/") + "/messages"
         var body = claudeBody(prompt: prompt, settings: settings, maxTokens: maxTokens)
-        if webSearch { body["tools"] = [claudeWebSearchTool(model: settings.model)] }
+        if webSearch {
+            body["tools"] = [claudeWebSearchTool(model: settings.requestModel)]
+            body.removeValue(forKey: "output_config")
+        }
         body["stream"] = true
         return try await postJsonSse(endpoint, body: body, headers: claudeHeaders(apiKey: apiKey), onDelta: onDelta) { eventName, data in
             guard !data.trimmed.isEmpty, data.trimmed != "[DONE]" else { return "" }
@@ -1911,12 +1919,23 @@ actor AiLyricsRepository {
     }
 
     private func claudeBody(prompt: String, settings: AppSettings.Snapshot, maxTokens: Int) -> [String: Any] {
-        [
-            "model": settings.model,
+        let model = settings.requestModel
+        var body: [String: Any] = [
+            "model": model,
             "max_tokens": maxTokens,
-            "temperature": settings.temperature,
             "messages": [["role": "user", "content": prompt]]
         ]
+        if Self.claudeTakesTemperature(model) { body["temperature"] = min(1, settings.temperature) }
+        // The default model always thinks first. A little is enough for lyrics and shows them sooner.
+        if settings.usesDefaultModel { body["output_config"] = ["effort": "low"] }
+        return body
+    }
+
+    /// Claude 4.7 and later answer a temperature with HTTP 400.
+    nonisolated static func claudeTakesTemperature(_ model: String) -> Bool {
+        model.lowercased().range(
+            of: #"(?:^|/)claude-(?:[0-3]|instant|[a-z]+-4(?:$|[.-][0-6](?:-|$)|-20\d{6}))"#, options: .regularExpression
+        ) != nil
     }
 
     private func claudeHeaders(apiKey: String) -> [String: String] {
@@ -1976,8 +1995,9 @@ actor AiLyricsRepository {
         body.removeValue(forKey: "max_completion_tokens")
         body[researchTokenField(settings.provider.id)] = maxTokens
         applyOpenAiResearchOptions(body: &body, providerID: settings.provider.id, webSearch: webSearch)
+        if webSearch { body.removeValue(forKey: "reasoning_effort") }
         if settings.provider.id == "groq",
-           settings.model.range(of: #"^groq/compound(?:-mini)?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+           settings.requestModel.range(of: #"^groq/compound(?:-mini)?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             body["compound_custom"] = ["tools": ["enabled_tools": ["code_interpreter"]]]
         }
         body["stream"] = true
@@ -2047,7 +2067,7 @@ actor AiLyricsRepository {
     private func callPerplexityAgent(prompt: String, settings: AppSettings.Snapshot, apiKey: String) async throws -> String {
         let endpoint = PerplexityAgentAPI.agentEndpoint(settings.baseUrl)
         let body = PerplexityAgentAPI.requestBody(
-            prompt: prompt, model: settings.model, maxOutputTokens: settings.maxTokens,
+            prompt: prompt, model: settings.requestModel, maxOutputTokens: settings.maxTokens,
             temperature: settings.temperature, stream: false, webSearch: false
         )
         let response = try await sendOpenAiRequest(settings: settings, body: body) { body in
@@ -2068,7 +2088,7 @@ actor AiLyricsRepository {
     ) async throws -> String {
         let endpoint = PerplexityAgentAPI.agentEndpoint(settings.baseUrl)
         let body = PerplexityAgentAPI.requestBody(
-            prompt: prompt, model: settings.model, maxOutputTokens: maxTokens,
+            prompt: prompt, model: settings.requestModel, maxOutputTokens: maxTokens,
             temperature: settings.temperature, stream: true, webSearch: webSearch
         )
         let raw = try await sendOpenAiRequest(settings: settings, body: body) { body in
@@ -2190,7 +2210,7 @@ actor AiLyricsRepository {
     }
 
     private func openAiCompatibleBody(prompt: String, settings: AppSettings.Snapshot, model: String? = nil) -> [String: Any] {
-        let model = model ?? settings.model
+        let model = model ?? settings.requestModel
         var body: [String: Any] = [
             "model": model,
             "messages": [["role": "user", "content": prompt]]
@@ -2199,13 +2219,18 @@ actor AiLyricsRepository {
         if !Self.isOpenAiReasoningModel(model) {
             body["temperature"] = settings.temperature
         }
+        // The default models of these providers think first. A little is enough for lyrics and shows them sooner.
+        if settings.usesDefaultModel, model == settings.requestModel,
+           ["chatgpt", "openrouter", "groq"].contains(settings.provider.id) {
+            body["reasoning_effort"] = "low"
+        }
         body[tokenField(settings.provider.id)] = settings.maxTokens
         return body
     }
 
     private func openAiResponsesBody(prompt: String, settings: AppSettings.Snapshot) -> [String: Any] {
         var body: [String: Any] = [
-            "model": settings.model,
+            "model": settings.requestModel,
             "input": prompt,
             "max_output_tokens": settings.maxTokens,
             "tools": [["type": "web_search"]],
@@ -2213,7 +2238,7 @@ actor AiLyricsRepository {
             "stream": true,
             "store": false
         ]
-        if !Self.isOpenAiReasoningModel(settings.model) {
+        if !Self.isOpenAiReasoningModel(settings.requestModel) {
             body["temperature"] = settings.temperature
         }
         return body
@@ -3568,7 +3593,7 @@ actor AiLyricsRepository {
         let fallback = max(configured, providerID == "gemini"
             ? defaultGeminiResearchMaxTokens
             : defaultResearchMaxTokens)
-        let cacheKey = providerID + "|" + trimRight(settings.baseUrl, "/") + "|" + settings.model
+        let cacheKey = providerID + "|" + trimRight(settings.baseUrl, "/") + "|" + settings.requestModel
         if let cached = researchModelLimitCache[cacheKey], cached > 0 { return cached }
 
         var resolved = fallback
@@ -3586,7 +3611,7 @@ actor AiLyricsRepository {
             let raw = try await getText(endpoint, headers: headers)
             let root = try jsonObject(raw)
             let advertised = Self.advertisedResearchTokenLimit(
-                providerID: providerID, modelID: settings.model, root: root
+                providerID: providerID, modelID: settings.requestModel, root: root
             )
             if advertised > 0 { resolved = advertised }
         } catch {

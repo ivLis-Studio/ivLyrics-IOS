@@ -44,6 +44,8 @@ enum AppSettings {
         var provider: Provider
         var baseUrl: String, model: String
         var maxTokens = 4096, temperature = 0.3
+        var requestModel: String { model }
+        let usesDefaultModel = false
     }
 }
 // STATUS
