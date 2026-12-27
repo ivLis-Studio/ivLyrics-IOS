@@ -61,7 +61,7 @@ func rejects(_ block: () throws -> Void) throws {
 }
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
 let store = LocalLyricsStore(root: root.appendingPathComponent("saved"))
-let lrc = "[ar:Artist]\r\n[offset:-250]\r[00:20.50][00:01.5]안녕 🌈\n[00:10,001]World\n[00:10.001]번역"
+let lrc = "[ar:Artist]\r\n[offset:+250]\r[00:20.50][00:01.5]안녕 🌈\n[00:10,001]World\n[00:10.001]번역"
 let result = try LocalLyricsStore.parse(lrc, durationMs: 21000)
 try check(result.providerId == "local" && result.syncType == "line")
 try check(result.lines.count == 4)
@@ -69,9 +69,9 @@ try check(result.lines[0].startTimeMs == 1250 && result.lines[0].text == "안녕
 try check(result.lines[1].startTimeMs == 9751)
 try check(result.lines[1].endTimeMs == 20250 && result.lines[2].endTimeMs == 20250)
 try check(result.lines[3].endTimeMs == 21000)
-try check(LocalLyricsStore.parse("[offset:-5000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 0)
-try check(LocalLyricsStore.parse("[offset:1000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 2000)
-try check(LocalLyricsStore.parse("Hello\n \t[offset:-500] \r\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 500)
+try check(LocalLyricsStore.parse("[offset:5000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 0)
+try check(LocalLyricsStore.parse("[offset:-1000]\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 2000)
+try check(LocalLyricsStore.parse("Hello\n \t[offset:500] \r\n[00:01]A", durationMs: 0).lines[0].startTimeMs == 500)
 let started = Date()
 try rejects { _ = try LocalLyricsStore.parse(String(repeating: "\n", count: 200_000), durationMs: 0) }
 try check(Date().timeIntervalSince(started) < 5)

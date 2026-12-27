@@ -110,6 +110,7 @@ nonisolated struct LocalLyricsStore: Sendable {
             guard let range = Range(match.range(at: index), in: source) else { return "" }
             return String(source[range])
         }
+        // In an LRC file, a positive offset shows the lyrics earlier.
         let offset = offsetRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last
             .flatMap { Int64(group($0, 1, text)) } ?? 0
         var timed: [LyricsLine] = []
@@ -127,7 +128,7 @@ nonisolated struct LocalLyricsStore: Sendable {
                 let seconds = Int64(group(match, 2, line)) ?? 0
                 let fraction = group(match, 3, line)
                 let millis = Int64((fraction + "000").prefix(3)) ?? 0
-                times.append(max(0, minutes * 60_000 + seconds * 1000 + millis + offset))
+                times.append(max(0, minutes * 60_000 + seconds * 1000 + millis - offset))
                 end = NSMaxRange(match.range)
             }
             if times.isEmpty { plain.append(line) }
