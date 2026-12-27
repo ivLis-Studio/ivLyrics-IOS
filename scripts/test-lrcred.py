@@ -18,6 +18,7 @@ unison = unison[:unison.index("    struct FetchOutcome:")] + unison[unison.index
 unison = unison[:unison.index("    static func fetch(")] + unison[unison.index("    private static func parseTtmlLyrics("):]
 unison = unison[:unison.index("    private static func isExactMetadataMatch(")] + unison[unison.index("    private static func normalizeMetadata("):]
 lrcred = (SRC / "LrcRedLyricsProvider.swift").read_text()
+utilities = (SRC / "Utilities.swift").read_text()
 settings = (SRC / "AppSettings.swift").read_text()
 repository = (SRC / "LyricsRepository.swift").read_text()
 model = (SRC / "AppViewModel.swift").read_text()
@@ -76,6 +77,7 @@ extension String {
 struct HTTPStatusError: Error { var statusCode: Int; var message: String }
 enum IvLyricsUtilities { static func firstNonEmpty(_ values: String...) -> String { values.first(where: { !$0.isEmpty }) ?? "" } }
 '''
+prelude += declaration(utilities, "struct IncompleteLyricsLookup") + "\n"
 prelude += "enum OrderProbe {\n    static let defaultLyricsProviderOrder = " + str(ids).replace("'", '"') + "\n" + order + "\n}\n"
 prelude += window.replace("private final class", "final class") + "\n"
 cache_revision = re.search(r"private static let providerTimingCacheRevision = .*", repository).group()

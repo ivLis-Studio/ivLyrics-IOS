@@ -9,6 +9,8 @@ final class LrclibLookupStage {
     let base: String
     let isOfficial: Bool
     private let deadline: TimeInterval
+    /// The last query that this host did not answer.
+    private(set) var failure: Error?
 
     init(base: String, startedAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.base = base
@@ -26,6 +28,8 @@ final class LrclibLookupStage {
 
     func continueAfter(_ error: Error) throws {
         try Task.checkCancellation()
+        let statusCode = (error as? HTTPStatusError)?.statusCode ?? 0
+        if !IncompleteLyricsLookup.isAnswer(statusCode: statusCode) { failure = error }
         if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
         if error is LrclibLookupError { throw error }
         if let status = error as? HTTPStatusError,

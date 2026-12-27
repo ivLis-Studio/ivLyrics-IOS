@@ -43,6 +43,11 @@ behavior; the UI cannot distinguish every upstream HTTP/network failure from
 missing lyrics. Error-caption fixtures cover thrown errors, not every provider
 failure path.
 
+While the module runs, it remembers which providers had no lyrics for a song with a
+known ISRC, for half an hour at first and for a day at most, and does not ask them
+again. A provider that failed is still asked. Loading the same song twice in a row
+is what the retry button does, so the second load asks every provider.
+
 Each loader cancels its previous load and rejects an older generation's result.
 Parent-task cancellation propagates to the provider. The caller must also guard
 its own current track before publishing a payload. Local imports use the

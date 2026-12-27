@@ -260,5 +260,5 @@ with tempfile.TemporaryDirectory(prefix="ivlyrics-sync-load-") as temp:
     source = Path(temp) / "probe.swift"
     source.write_text(prelude + repo(baseline, "BaselineRepository", True) + repo(current, "CandidateRepository", False) + checks)
     executable = Path(temp) / "probe"
-    subprocess.run(["swiftc", "-parse-as-library", str(source), "-o", str(executable)], check=True)
+    subprocess.run(["swiftc", "-parse-as-library", str(source), str(ROOT / "ivLyrics-IOS/BoundedLRUCache.swift"), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

@@ -26,6 +26,7 @@ def declaration(source, marker):
 
 
 flow = "\n".join(declaration(model, marker) for marker in [
+    "    func reloadLyrics(",
     "    private func runLyricsPipeline(",
     "    private func applySpotifyPlayback(",
     "    private func applyCachedLyricsPreview(",
@@ -70,7 +71,7 @@ enum LyricsRepository {
     struct ResolvedSpotifyMetadata: Sendable { var trackKey: String, isrc: String, spotifyTrackId: String, artworkURL: URL? }
 }
 @MainActor final class Lyrics {
-    var loads: [String] = []
+    var loads: [String] = [], forgotten: [String] = []
     var answer: (TrackSnapshot) -> LyricsRepository.LoadedLyrics = { _ in fatalError() }
     var manualResult: LyricsResult?
     /// The lyrics are cached, and the community sync is asked whether they are still current.
@@ -80,6 +81,7 @@ enum LyricsRepository {
         return manualResult
     }
     func hasLocalLyrics(for track: TrackSnapshot) async -> Bool { false }
+    func forgetMissingLyrics(_ trackKey: String) async { forgotten.append("\(trackKey) after \(loads.count) lookups") }
     func loadLyrics(track: TrackSnapshot, settings: Settings.Snapshot, spotifyUserAccessToken: String,
                     onCachedLyricsLoaded: @escaping (LyricsRepository.LoadedLyrics) async -> Void, onProviderLoading: @escaping (String) async -> Void,
                     onSpotifyMetadataResolved: @escaping (LyricsRepository.ResolvedSpotifyMetadata) async -> Void) async throws -> LyricsRepository.LoadedLyrics {
@@ -147,6 +149,7 @@ enum LyricsRepository {
     func setFailedStatus(_ message: (Settings) -> String) { status = .failed(message(settings)) }
     func updateSpotifyDJLyricsTimeline(track: TrackSnapshot, playerPositionMs: Int64, spotifyDJContext: Bool, spotifyContextKnown: Bool, uptime: TimeInterval) {}
     func scheduleSpotifyQueuePrefetch(after track: TrackSnapshot) {}
+    func applyManualTrack(loadImmediately: Bool) {}
     func formatDurationInput(_ value: Int64) -> String { "" }
     var savedTitle: String?
     func saveManualInputs(title: String? = nil, artist: String? = nil) { savedTitle = title }
@@ -298,6 +301,19 @@ import Foundation
         lookup.regenerateCurrentAiSupplements(statusKey: "saved")
         await settle(lookup)
         check(lookup.youtubeInfo != nil && lookup.youtubeRepository.requests == 2, "Changing a setting during the video lookup asks for the video again")
+
+        // A song that starts by itself may use the answer that there are no lyrics. A reload asks the providers again.
+        let missing = Model()
+        missing.lyricsRepository.answer = { .init(trackKey: $0.stableKey, result: .empty("nothing"), artworkURL: cover, resolvedIsrc: "USAAA2600001", resolvedSpotifyTrackId: $0.trackId) }
+        let without = TrackSnapshot(title: "Song", artist: "Artist", packageName: "spotify.web-api", mediaId: other, isrc: "USAAA2600001")
+        for track in [without, TrackSnapshot(title: "Next", artist: "Artist", packageName: "spotify.web-api", mediaId: played), without] {
+            missing.applySpotifyPlayback(update(track), loadLyricsIfNeeded: true)
+            await settle(missing)
+        }
+        check(missing.lyricsRepository.loads.count == 3 && missing.lyricsRepository.forgotten.isEmpty, "Playing a song forgets nothing")
+        missing.reloadLyrics(bypassCache: true)
+        await settle(missing)
+        check(missing.lyricsRepository.forgotten == ["\(without.stableKey) after 3 lookups"] && missing.lyricsRepository.loads.count == 4, "Reloading forgets that the song had no lyrics, then looks it up")
         print("Lyrics loading flow regression: \(count) checks passed")
     }
 }

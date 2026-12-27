@@ -52,6 +52,7 @@ on:
       - 'ivLyrics-IOS/LyricsLanguageDetector.swift'
       - 'scripts/test-lyric-runtime-cache.py'
       - 'scripts/test-lyrics-loading-flow.py'
+      - 'scripts/test-missing-lyrics.py'
       - 'ivLyrics-IOS/OpenDBRefreshPolicy.swift'
       - 'scripts/test-opendb-index.py'
       - 'ivLyrics-IOS/CreatorSupportClient.swift'
@@ -157,6 +158,7 @@ on:
       - 'ivLyrics-IOS/LyricsLanguageDetector.swift'
       - 'scripts/test-lyric-runtime-cache.py'
       - 'scripts/test-lyrics-loading-flow.py'
+      - 'scripts/test-missing-lyrics.py'
       - 'ivLyrics-IOS/OpenDBRefreshPolicy.swift'
       - 'scripts/test-opendb-index.py'
       - 'ivLyrics-IOS/CreatorSupportClient.swift'
@@ -286,6 +288,7 @@ jobs:
           python3 scripts/test-cover-image.py
           python3 scripts/test-sync-load-reuse.py
           python3 scripts/test-lyrics-loading-flow.py
+          python3 scripts/test-missing-lyrics.py
           python3 scripts/test-opendb-index.py
           python3 scripts/test-creator-support.py
           python3 scripts/test-cache-prefix.py

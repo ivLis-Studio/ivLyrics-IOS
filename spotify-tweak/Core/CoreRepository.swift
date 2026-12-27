@@ -8,6 +8,7 @@ actor CoreRepository {
     private let storageDirectory: URL
     private let settings: CoreLocalization.Snapshot
     private var repository: LyricsRepository?
+    private var lastTrackKey = ""
 
     init(store: LocalLyricsStore, storageDirectory: URL, settings: CoreLocalization.Snapshot = .init()) {
         self.store = store
@@ -45,6 +46,10 @@ actor CoreRepository {
             )
             self.repository = repository
         }
+        // Only the retry button loads the same song twice in a row.
+        let isRetry = track.stableKey == lastTrackKey
+        lastTrackKey = track.stableKey
+        if isRetry { await repository.forgetMissingLyrics(track.stableKey) }
         let loaded = try await repository.loadLyrics(track: track, settings: settings,
                                                      onCachedLyricsLoaded: { await onCached($0.result) })
         try Task.checkCancellation()

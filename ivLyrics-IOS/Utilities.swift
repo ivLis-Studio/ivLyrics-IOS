@@ -521,6 +521,26 @@ struct HTTPStatusError: LocalizedError, Sendable {
     }
 }
 
+/// Nothing was found, but a request on the way failed, so there may be lyrics after all. A lyrics provider that
+/// returns nothing without throwing has really found nothing.
+struct IncompleteLyricsLookup: LocalizedError {
+    let cause: Error
+
+    init?(_ failure: Error?) {
+        guard let failure else { return nil }
+        cause = failure
+    }
+
+    var errorDescription: String? {
+        cause.localizedDescription
+    }
+
+    /// Statuses that answer a lookup with nothing, the same as in the Android app.
+    static func isAnswer(statusCode: Int) -> Bool {
+        [400, 404, 410, 422].contains(statusCode)
+    }
+}
+
 /// URLSession drops Authorization when a server redirects a request but copies every other header, so a provider
 /// key in x-api-key or x-goog-api-key would reach whatever host the redirect names.
 final class ProviderKeyRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {

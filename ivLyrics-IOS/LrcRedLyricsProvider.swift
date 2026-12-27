@@ -81,6 +81,7 @@ enum LrcRedLyricsProvider {
     static func fetch(track: TrackSnapshot, isrc: String, transport: Transport = transport) async throws -> Outcome? {
         guard track.hasUsableMetadata else { return nil }
         var logs: [String] = []
+        var failure: Error?
         let title = track.title.trimmed
         let artist = track.artist.trimmed
         let durationSeconds = track.durationMs > 0 ? (Double(track.durationMs) / 1000).rounded() : 0
@@ -94,9 +95,12 @@ enum LrcRedLyricsProvider {
                    !string(record["title"]).isEmpty || !string(record["isrc"]).isEmpty {
                     recordIsrc = firstNonEmpty(normalizeIsrc(string(record["isrc"])), resolvedIsrc)
                     logs.append("lrc.red: ISRC match \(recordIsrc)")
+                } else if response.ok {
+                    failure = Failure(message: "Invalid lrc.red record")
                 }
             } catch {
                 if shouldStopLookup(error) { throw error }
+                failure = error
                 logs.append("lrc.red: ISRC lookup failed, searching instead: \(error.localizedDescription)")
             }
         }
@@ -108,8 +112,10 @@ enum LrcRedLyricsProvider {
                 do {
                     let response = try await get("/search.json?q=\(queryValue(query))", transport: transport)
                     hits = response.ok ? jsonObject(response.body)?["hits"] as? [[String: Any]] : nil
+                    if response.ok, hits == nil { failure = Failure(message: "Invalid lrc.red search result") }
                 } catch {
                     if shouldStopLookup(error) { throw error }
+                    failure = error
                     hits = nil
                 }
                 for hit in hits ?? [] {
@@ -126,6 +132,7 @@ enum LrcRedLyricsProvider {
             }
         }
         guard !recordIsrc.isEmpty else {
+            if let incomplete = IncompleteLyricsLookup(failure) { throw incomplete }
             logs.append("lrc.red: no lyrics found")
             return Outcome(lines: [], karaoke: false, synced: false, recordIsrc: "", logs: logs)
         }
@@ -138,6 +145,7 @@ enum LrcRedLyricsProvider {
             parsed = lyrics.lines.isEmpty ? nil : lyrics
         } catch {
             if shouldStopLookup(error) { throw error }
+            if !IncompleteLyricsLookup.isAnswer(statusCode: (error as? Failure)?.statusCode ?? 0) { failure = error }
             logs.append("lrc.red: TTML unavailable, trying LRC: \(error.localizedDescription)")
         }
         if parsed == nil {
@@ -153,10 +161,12 @@ enum LrcRedLyricsProvider {
                 }
             } catch {
                 if shouldStopLookup(error) { throw error }
+                failure = error
                 logs.append("lrc.red: LRC unavailable: \(error.localizedDescription)")
             }
         }
         guard let parsed else {
+            if let incomplete = IncompleteLyricsLookup(failure) { throw incomplete }
             logs.append("lrc.red: record \(recordIsrc) has no usable lyrics")
             return Outcome(lines: [], karaoke: false, synced: false, recordIsrc: recordIsrc, logs: logs)
         }
@@ -407,10 +417,14 @@ enum LrcRedLyricsProvider {
         request.setValue(clientId, forHTTPHeaderField: "X-Client-ID")
         request.setValue("ivLyrics-iOS", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await transport.send(request)
-        return Response(
+        let answer = Response(
             status: response?.statusCode ?? 0,
             body: String(decoding: data, as: UTF8.self)
         )
+        guard answer.ok || IncompleteLyricsLookup.isAnswer(statusCode: answer.status) else {
+            throw Failure(message: "lrc.red answered \(answer.status)", statusCode: answer.status)
+        }
+        return answer
     }
 
     private static func shouldStopLookup(_ error: Error) -> Bool {

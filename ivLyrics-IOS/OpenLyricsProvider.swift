@@ -197,6 +197,7 @@ enum OpenLyricsProvider {
 
     private enum OpenAttempt: Sendable {
         case result(ParsedCandidate?)
+        case failure(Error)
         case deadline
     }
 
@@ -210,26 +211,35 @@ enum OpenLyricsProvider {
         guard track.hasUsableMetadata else { return nil }
         try Task.checkCancellation()
         let recording = TrackSnapshot.normalizeIsrc(isrc.isEmpty ? track.isrc : isrc)
-        let best = await withTaskGroup(of: OpenAttempt.self) { group -> ParsedCandidate? in
-            group.addTask { .result(await fetchPrimaryCandidate(track: track)) }
+        let best = try await withThrowingTaskGroup(of: OpenAttempt.self) { group -> ParsedCandidate? in
+            group.addTask { await outcome { try await fetchPrimaryCandidate(track: track) } }
             for source in ["server-a", "server-b"] {
-                group.addTask { .result(try? await fetchOpenCandidate(source: source, isrc: recording, track: track)) }
+                group.addTask { await outcome { try await fetchOpenCandidate(source: source, isrc: recording, track: track) } }
             }
             group.addTask {
                 do { try await Task.sleep(nanoseconds: 30_000_000_000); return .deadline }
                 catch { return .result(nil) }
             }
             var remaining = 3
-            for await attempt in group {
+            var failure: Error?
+            for try await attempt in group {
                 switch attempt {
                 case .deadline:
-                    group.cancelAll(); return nil
+                    group.cancelAll(); throw URLError(.timedOut)
+                case .failure(let error):
+                    remaining -= 1
+                    failure = error
                 case .result(let candidate):
                     remaining -= 1
                     if let candidate, quality(candidate) > 0 {
                         group.cancelAll(); return candidate
                     }
-                    if remaining == 0 { group.cancelAll(); return nil }
+                }
+                if remaining == 0 {
+                    group.cancelAll()
+                    try Task.checkCancellation()
+                    if let incomplete = IncompleteLyricsLookup(failure) { throw incomplete }
+                    return nil
                 }
             }
             return nil
@@ -241,7 +251,19 @@ enum OpenLyricsProvider {
                             logs: ["open lyrics selected: source=\(best.source)"])
     }
 
-    private static func fetchPrimaryCandidate(track: TrackSnapshot) async -> ParsedCandidate? {
+    private static func outcome(of lookup: () async throws -> ParsedCandidate?) async -> OpenAttempt {
+        do {
+            return .result(try await lookup())
+        } catch {
+            return saysNothingFound(error) ? .result(nil) : .failure(error)
+        }
+    }
+
+    private static func saysNothingFound(_ error: Error) -> Bool {
+        IncompleteLyricsLookup.isAnswer(statusCode: (error as? HTTPStatusError)?.statusCode ?? 0)
+    }
+
+    private static func fetchPrimaryCandidate(track: TrackSnapshot) async throws -> ParsedCandidate? {
         async let structuredAttempt = fetchAttempt(source: "structured") {
             try await fetchStructuredCandidate(track: track)
         }
@@ -256,6 +278,7 @@ enum OpenLyricsProvider {
             return ParsedCandidate(source: candidate.source, parsed: parsed)
         }
         guard let best = candidates.max(by: { quality($0) < quality($1) }), quality(best) > 0 else {
+            if let failure = attempts.compactMap(\.failure).first { throw failure }
             return nil
         }
         return best
@@ -265,15 +288,23 @@ enum OpenLyricsProvider {
         guard !isrc.isEmpty, let base = endpoint(source == "server-a" ? "aggregateOne" : "aggregateTwo"),
               var url = URLComponents(string: base) else { return nil }
         url.queryItems = [URLQueryItem(name: "isrc", value: isrc)]
-        guard let endpoint = url.url, let body = try await fetchJson(endpoint) as? [String: Any] else { return nil }
+        guard let endpoint = url.url else { return nil }
+        guard let body = try await fetchJson(endpoint) as? [String: Any] else { throw URLError(.cannotParseResponse) }
         let metadata = body[source == "server-a" ? "metadata" : "track"] as? [String: Any]
         let returned = TrackSnapshot.normalizeIsrc(string(metadata?["isrc"]))
         guard returned.isEmpty || returned == isrc else { return nil }
-        return parseOpenResponse(body, source: source, durationMs: track.durationMs)
+        if let candidate = parseOpenResponse(body, source: source, durationMs: track.durationMs) { return candidate }
+        // An answer in another form than expected leaves open whether there are lyrics.
+        let fields = source == "server-a" ? ["primary", "tracks"] : ["lines", "plain"]
+        guard body["error"] == nil, fields.contains(where: { body[$0].map { !($0 is NSNull) } ?? false }) else {
+            throw URLError(.cannotParseResponse)
+        }
+        return nil
     }
 
     private struct FetchAttemptResult: @unchecked Sendable {
         var candidate: PayloadCandidate?
+        var failure: Error?
         var logs: [String]
     }
 
@@ -288,7 +319,8 @@ enum OpenLyricsProvider {
                 logs: [candidate == nil ? "open lyrics \(source): no match" : "open lyrics \(source): matched"]
             )
         } catch {
-            return FetchAttemptResult(candidate: nil, logs: ["open lyrics \(source): \(error.localizedDescription)"])
+            return FetchAttemptResult(candidate: nil, failure: saysNothingFound(error) ? nil : error,
+                                      logs: ["open lyrics \(source): \(error.localizedDescription)"])
         }
     }
 
@@ -297,8 +329,7 @@ enum OpenLyricsProvider {
               var search = URLComponents(string: base) else { throw URLError(.badURL) }
         search.queryItems = [URLQueryItem(name: "q", value: searchTerm(track))]
         guard let searchURL = search.url else { throw URLError(.badURL) }
-        let object = try await fetchJson(searchURL)
-        guard let rows = object as? [[String: Any]] else { return nil }
+        guard let rows = try await fetchJson(searchURL) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
         let candidates = rows.map {
             SearchCandidate(
                 id: string($0["hash"]),
@@ -310,6 +341,7 @@ enum OpenLyricsProvider {
         }
         guard let match = selectBestCandidate(candidates, track: track),
               let base = endpoint("structuredLyrics") else { return nil }
+        var hasInvalidAnswer = false
         for wordTiming in [false, true] {
             guard var lyrics = URLComponents(string: base) else { continue }
             lyrics.queryItems = [
@@ -317,11 +349,13 @@ enum OpenLyricsProvider {
                 URLQueryItem(name: "word", value: String(wordTiming)),
                 URLQueryItem(name: "v", value: "2")
             ]
-            guard let url = lyrics.url,
-                  let payload = try await fetchJson(url) as? [String: Any],
-                  (payload["lyrics"] as? [Any])?.isEmpty == false else { continue }
-            return PayloadCandidate(source: "structured", payload: payload)
+            guard let url = lyrics.url else { continue }
+            let payload = try await fetchJson(url) as? [String: Any]
+            let rows = payload?["lyrics"] as? [Any]
+            if let payload, rows?.isEmpty == false { return PayloadCandidate(source: "structured", payload: payload) }
+            if rows == nil { hasInvalidAnswer = true }
         }
+        if hasInvalidAnswer { throw URLError(.cannotParseResponse) }
         return nil
     }
 
@@ -333,9 +367,9 @@ enum OpenLyricsProvider {
             URLQueryItem(name: "entity", value: "song"),
             URLQueryItem(name: "limit", value: "25")
         ]
-        guard let searchURL = search.url,
-              let root = try await fetchJson(searchURL) as? [String: Any],
-              let rows = root["results"] as? [[String: Any]] else { return nil }
+        guard let searchURL = search.url else { return nil }
+        let root = try await fetchJson(searchURL) as? [String: Any]
+        guard let rows = root?["results"] as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
         let candidates = rows.map {
             SearchCandidate(
                 id: string($0["trackId"]),
@@ -352,8 +386,8 @@ enum OpenLyricsProvider {
             URLQueryItem(name: "id", value: match.id),
             URLQueryItem(name: "v", value: "2")
         ]
-        guard let url = lyrics.url,
-              let payload = try await fetchJson(url) as? [String: Any] else { return nil }
+        guard let url = lyrics.url else { return nil }
+        guard let payload = try await fetchJson(url) as? [String: Any] else { throw URLError(.cannotParseResponse) }
         return PayloadCandidate(source: "catalog", payload: payload)
     }
 

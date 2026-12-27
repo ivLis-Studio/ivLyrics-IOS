@@ -99,6 +99,8 @@ actor LyricsRepository {
         let trackKey: String
         var isrc: String
         var isValid = true
+        /// Providers that could not answer. Finding nothing there does not mean that there is nothing.
+        var failedProviders: Set<String> = []
         var responses: [SyncDataLoadRequest: SyncDataResult] = [:]
         var acceptedMetadata: Set<SyncDataMetadataFingerprint> = []
 
@@ -125,6 +127,30 @@ actor LyricsRepository {
     private func checkSyncDataLoad(_ load: SyncDataLoadContext) throws {
         try Task.checkCancellation()
         guard load.isValid else { throw CancellationError() }
+    }
+
+    /// A song for which providers answered that they have no lyrics. A new release often gets its lyrics within
+    /// hours, an old song hardly ever does. The answers therefore count for as long as the song is known to be
+    /// without lyrics, but at least half an hour and at most a day.
+    private struct MissingLyrics {
+        var providers: Set<String>
+        var isrc: String
+        var spotifyTrackId: String
+        var artworkURL: URL?
+        var sinceMs: Int64
+        var askedAtMs: Int64
+
+        func counts(atMs nowMs: Int64) -> Bool {
+            let keepMs = min(max(askedAtMs - sinceMs, 30 * 60 * 1000), 24 * 60 * 60 * 1000)
+            return (0..<keepMs).contains(nowMs - askedAtMs)
+        }
+    }
+
+    private var missingLyrics = BoundedLRUCache<String, MissingLyrics>(capacity: 300)
+
+    /// The next lookup of this song asks every provider again.
+    func forgetMissingLyrics(_ trackKey: String) {
+        missingLyrics.removeValues { key, _ in key.hasPrefix("\(trackKey)|") }
     }
 
     init() {
@@ -393,6 +419,10 @@ actor LyricsRepository {
         func log(_ message: String) {
             logs.append(message)
         }
+        // LRCLIB is also searched with the names Spotify gives and for the record a community sync names.
+        func lrclibSourceFailed() {
+            syncDataLoad.failedProviders.insert(lrclibProviderId)
+        }
 
         let key = track.stableKey
         // Only a line result fetched during this load may skip revalidation.
@@ -470,6 +500,16 @@ actor LyricsRepository {
                 logs.removeAll(keepingCapacity: true)
             }
         }
+        // The same song can come with other names or another length, which can find what these did not.
+        let missingKey = [cacheKey, track.title, track.artist, track.album, String(track.durationMs)].joined(separator: "\n")
+        let missing = cachedBase == nil ? missingLyrics.value(forKey: missingKey) : nil
+        let withoutLyrics = missing.map { $0.counts(atMs: nowMs()) && (track.isrc.isEmpty || track.isrc == $0.isrc) ? $0.providers : [] } ?? []
+        if let missing, !withoutLyrics.isEmpty, withoutLyrics.isSuperset(of: settings.enabledLyricsProviderOrder) {
+            log("no lyrics: every provider answered recently")
+            await publishResolvedMetadata(isrc: missing.isrc, spotifyTrackId: missing.spotifyTrackId, artworkURL: missing.artworkURL)
+            return LoadedLyrics(trackKey: key, result: .empty(ui("repo.lyrics_not_found", settings: settings)), artworkURL: missing.artworkURL,
+                                logs: logs, resolvedIsrc: missing.isrc, resolvedSpotifyTrackId: missing.spotifyTrackId)
+        }
 
         log("track: \"\(track.title)\" / \"\(track.artist)\"" + (track.album.isEmpty ? "" : " / album=\"\(track.album)\"") + " / duration=\(track.durationMs)ms" + (track.isrc.isEmpty ? "" : " / player ISRC=\(track.isrc)"))
         let hasCachedIsrc = cachedBase?.isrc.isEmpty == false
@@ -491,7 +531,8 @@ actor LyricsRepository {
                 track: track,
                 settings: settings,
                 userAccessToken: spotifyUserAccessToken,
-                log: log
+                log: log,
+                onFailure: lrclibSourceFailed
             ) { match in
                 await publishResolvedMetadata(isrc: match.isrc, spotifyTrackId: match.spotifyId, artworkURL: match.artworkURL)
             }
@@ -547,7 +588,7 @@ actor LyricsRepository {
         if isrc.isEmpty {
             syncDataProviders = []
         } else {
-            syncDataProviders = await availableSyncDataProviderIds(isrc: isrc, log: log)
+            syncDataProviders = await availableSyncDataProviderIds(isrc: isrc, log: log, onFailure: lrclibSourceFailed)
             try checkSyncDataLoad(syncDataLoad)
         }
         if let cachedBase {
@@ -644,7 +685,7 @@ actor LyricsRepository {
         // Lookups start in the configured order, three at a time; results are still taken in
         // that order, so a faster lower-priority source never replaces a higher one.
         let lookups = ProviderLookupWindow(
-            providerIds: providerOrder.filter { Self.concurrentLyricsProviderIds.contains($0) },
+            providerIds: providerOrder.filter { Self.concurrentLyricsProviderIds.contains($0) && !withoutLyrics.contains($0) },
             limit: Self.maxConcurrentProviderLookups
         )
         lookups.launch = { [self] providerId in
@@ -675,6 +716,7 @@ actor LyricsRepository {
             try checkSyncDataLoad(syncDataLoad)
             if attempted.contains(providerId) { return attempts[providerId] }
             attempted.insert(providerId)
+            if withoutLyrics.contains(providerId) { return nil }
             if let providerName = AppSettings.lyricsProviderById(providerId)?.name {
                 await onProviderLoading?(providerName)
                 try checkSyncDataLoad(syncDataLoad)
@@ -710,6 +752,7 @@ actor LyricsRepository {
                 if isCancellationError(error) || Task.isCancelled {
                     throw CancellationError()
                 }
+                syncDataLoad.failedProviders.insert(providerId)
                 log("provider \(providerId) error: \(error.localizedDescription)")
             }
             return nil
@@ -797,6 +840,14 @@ actor LyricsRepository {
             return LoadedLyrics(trackKey: key, result: cachedBase, artworkURL: spotifyMatch?.artworkURL, logs: logs, resolvedIsrc: isrc, resolvedSpotifyTrackId: spotifyTrackId)
         }
         let result = LyricsResult.empty(ui("repo.lyrics_not_found", settings: settings))
+        let answered = withoutLyrics.union(Set(settings.enabledLyricsProviderOrder).subtracting(syncDataLoad.failedProviders))
+        if !syncDataLoad.isrc.isEmpty, !answered.isEmpty {
+            let now = nowMs()
+            missingLyrics.insert(MissingLyrics(
+                providers: answered, isrc: syncDataLoad.isrc, spotifyTrackId: spotifyTrackId, artworkURL: spotifyMatch?.artworkURL,
+                sinceMs: missing?.sinceMs ?? now, askedAtMs: withoutLyrics.isEmpty ? now : missing?.askedAtMs ?? now
+            ), forKey: missingKey)
+        }
         return LoadedLyrics(trackKey: key, result: result, artworkURL: spotifyMatch?.artworkURL, logs: logs, resolvedIsrc: isrc, resolvedSpotifyTrackId: spotifyTrackId)
     }
 
@@ -811,15 +862,19 @@ actor LyricsRepository {
         "\(trackKey)|\(settings.lyricsProviderPolicySignature)"
     }
 
-    private func availableSyncDataProviderIds(isrc: String, log: (String) -> Void) async -> Set<String> {
+    private func availableSyncDataProviderIds(isrc: String, log: (String) -> Void, onFailure: () -> Void = {}) async -> Set<String> {
         let normalizedIsrc = TrackSnapshot.normalizeIsrc(isrc)
         guard !normalizedIsrc.isEmpty else { return [] }
         do {
-            guard let providerMap = try await loadOpenDbProviderMap(log: log) else { return [] }
+            guard let providerMap = try await loadOpenDbProviderMap(log: log) else {
+                onFailure()
+                return []
+            }
             return Set(providerMap.keys.filter {
                 AppSettings.lyricsProviderById($0) != nil && providerMap[$0]?.contains(normalizedIsrc) == true
             })
         } catch {
+            onFailure()
             if isCancellationError(error) {
                 return []
             }
@@ -1190,6 +1245,7 @@ actor LyricsRepository {
     func clearCache() {
         for load in activeSyncDataLoads.values { load.isValid = false }
         lrcRedRecordIsrcs.removeAll()
+        missingLyrics.removeAll()
         cache.removeAll()
         diskCache.clear()
         syncDataResponseCache.clear()
@@ -1202,6 +1258,7 @@ actor LyricsRepository {
         guard !key.isEmpty else { return }
         for load in activeSyncDataLoads.values where load.trackKey == key { load.isValid = false }
         lrcRedRecordIsrcs.removeValue(forKey: key)
+        forgetMissingLyrics(key)
         cache.keys.filter { $0 == key || $0.hasPrefix("\(key)|provider-policy-") }.forEach { cache.removeValue(forKey: $0) }
         diskCache.remove(key)
         diskCache.removeByKeyPrefix("\(key)|provider-policy-")
@@ -1354,6 +1411,7 @@ actor LyricsRepository {
         track: TrackSnapshot, spotifyMatch: SpotifyTrackMatch?, syncData: SyncDataCandidateContext?,
         customEndpoint: String, log: @escaping (String) -> Void
     ) async throws -> LrclibCandidate? {
+        var failure: Error?
         for base in LrclibEndpoint.playbackBases(customEndpoint) {
             try Task.checkCancellation()
             let stage = LrclibLookupStage(base: base)
@@ -1368,12 +1426,15 @@ actor LyricsRepository {
                 if let candidate = try await searchBestCandidate(
                     track: track, spotifyMatch: spotifyMatch, syncData: syncData, stage: stage, log: log
                 ) { return candidate }
+                failure = stage.failure ?? failure
             } catch {
                 if isCancellationError(error) || Task.isCancelled { throw CancellationError() }
                 log("lrclib playback stage ended: \(stage.isOfficial ? "official" : "custom") / \(error.localizedDescription)")
                 if stage.isOfficial { throw error }
+                failure = error
             }
         }
+        if let incomplete = IncompleteLyricsLookup(failure) { throw incomplete }
         return nil
     }
 
@@ -1861,6 +1922,7 @@ actor LyricsRepository {
             }
             return result
         } catch {
+            load.failedProviders.insert(providerId)
             if isCancellationError(error) {
                 return nil
             }
@@ -2176,6 +2238,7 @@ actor LyricsRepository {
         settings: AppSettings.Snapshot,
         userAccessToken: String,
         log: (String) -> Void,
+        onFailure: () -> Void,
         onResolved: ((SpotifyTrackMatch) async -> Void)? = nil
     ) async -> SpotifyTrackMatch? {
         guard !track.title.trimmed.isEmpty, !track.artist.trimmed.isEmpty else {
@@ -2189,6 +2252,8 @@ actor LyricsRepository {
                 log: log
             )
             guard !token.isEmpty else {
+                // Without a client ID there is no token to wait for.
+                if !settings.spotifyClientId.trimmed.isEmpty { onFailure() }
                 log("spotify token: unavailable; configure Spotify API client id/secret in settings")
                 return nil
             }
@@ -2198,7 +2263,7 @@ actor LyricsRepository {
                     if var direct = try await fetchSpotifyTrackById(token: token, trackId: track.trackId, log: log), !direct.isrc.isEmpty {
                         if isSpotifyDurationCompatible(track: track, match: direct) {
                             await onResolved?(direct)
-                            direct = await attachSpotifyEnglishMetadata(token: token, match: direct, log: log)
+                            direct = await attachSpotifyEnglishMetadata(token: token, match: direct, log: log, onFailure: onFailure)
                             log("spotify selected ISRC: direct track metadata \(describeSpotifyMatch(direct))")
                             return direct
                         }
@@ -2217,7 +2282,7 @@ actor LyricsRepository {
                        !direct.isrc.isEmpty {
                         if isSpotifyDurationCompatible(track: track, match: direct) {
                             await onResolved?(direct)
-                            direct = await attachSpotifyEnglishMetadata(token: token, match: direct, log: log)
+                            direct = await attachSpotifyEnglishMetadata(token: token, match: direct, log: log, onFailure: onFailure)
                             log("spotify selected ISRC: direct track metadata after refresh \(describeSpotifyMatch(direct))")
                             return direct
                         }
@@ -2238,6 +2303,7 @@ actor LyricsRepository {
                     log: log
                 )
                 guard !token.isEmpty else {
+                    onFailure()
                     log("spotify token: refresh failed")
                     return nil
                 }
@@ -2251,8 +2317,9 @@ actor LyricsRepository {
                 return nil
             }
             await onResolved?(selected)
-            return await attachSpotifyEnglishMetadata(token: token, match: selected, log: log)
+            return await attachSpotifyEnglishMetadata(token: token, match: selected, log: log, onFailure: onFailure)
         } catch {
+            onFailure()
             log("spotify search error: \(error.localizedDescription)")
             return nil
         }
@@ -2275,7 +2342,7 @@ actor LyricsRepository {
         return match
     }
 
-    private func attachSpotifyEnglishMetadata(token: String, match: SpotifyTrackMatch, log: (String) -> Void) async -> SpotifyTrackMatch {
+    private func attachSpotifyEnglishMetadata(token: String, match: SpotifyTrackMatch, log: (String) -> Void, onFailure: () -> Void) async -> SpotifyTrackMatch {
         guard !match.spotifyId.isEmpty, !token.trimmed.isEmpty else { return match }
         do {
             let headers = ["Authorization": "Bearer \(token)", "Accept-Language": spotifyEnglishAcceptLanguage]
@@ -2291,6 +2358,8 @@ actor LyricsRepository {
             }
             return merged
         } catch {
+            // LRCLIB is also searched with the English title.
+            onFailure()
             log("spotify english metadata error: \(error.localizedDescription)")
             return match
         }

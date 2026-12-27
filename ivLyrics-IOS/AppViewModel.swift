@@ -2340,6 +2340,7 @@ final class AppViewModel: ObservableObject {
         resetYouTubeBackgroundForTrack()
         let requestID = lyricsLoadRequestID
         loadTask = Task { [weak self] in
+            await self?.lyricsRepository.forgetMissingLyrics(track.stableKey)
             await self?.runLyricsPipeline(track: track, bypassCache: bypassCache, requestID: requestID)
         }
     }
