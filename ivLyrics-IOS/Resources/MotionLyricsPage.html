@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-motion-build="8ab60c0cbc657e18">
+<html lang="en" data-motion-build="586d0145f1e8e092">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -260,7 +260,8 @@ SOFTWARE.
 }
 
 .ivlyrics-motion-stage.is-lite .ivlyrics-motion-word,
-.ivlyrics-motion-stage.is-lite .ivlyrics-motion-solid {
+.ivlyrics-motion-stage.is-lite .ivlyrics-motion-solid,
+.ivlyrics-motion-stage.is-lite .ivlyrics-motion-reveal {
   filter: none !important;
 }
 
@@ -490,7 +491,7 @@ SOFTWARE.
   color: color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 45%, #fff);
 }
 
-.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped > .ivlyrics-motion-shape {
+.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped .ivlyrics-motion-shape {
   filter:
     var(--iv-motion-ring)
     drop-shadow(0 0 0.08em var(--iv-motion-accent, #ff5ca0))
@@ -519,6 +520,11 @@ SOFTWARE.
   color: transparent;
   text-shadow: none;
   filter: drop-shadow(0 0.05em 0.12em rgba(0, 0, 0, 0.45));
+}
+
+/* The engine lights a chrome word from just before it is sung until it has left. */
+.accent-chrome .ivlyrics-motion-word.is-emph.is-lit .ivlyrics-motion-solid:not(.has-letters),
+.accent-chrome .ivlyrics-motion-word.is-emph.is-lit .ivlyrics-motion-char {
   animation: ivlyrics-motion-sheen 2.6s linear infinite;
 }
 
@@ -545,6 +551,57 @@ SOFTWARE.
 
 .ivlyrics-motion-stage.is-lite .ivlyrics-motion-board .ivlyrics-motion-word.has-source-color .ivlyrics-motion-solid {
   text-shadow: 0 0.04em 0.16em #101016;
+}
+
+/* A word shown through a moving mask (motionBoardDom.mjs, reveal): the letters are clipped in a child, and the
+   word glows round what the mask shows of them, so the glow comes with the letters and the mask's edge never
+   cuts it. The glows match the text shadows above, so nothing jumps when the mask goes: a drop shadow's blur is
+   twice as wide as a text shadow's, and each one also shades the ones before it, so the later ones are fainter. */
+.ivlyrics-motion-reveal {
+  display: block;
+}
+
+.ivlyrics-motion-stage:not(.is-lite) .ivlyrics-motion-solid.is-masked > .ivlyrics-motion-reveal {
+  text-shadow: none;
+}
+
+.ivlyrics-motion-solid.is-masked {
+  filter:
+    drop-shadow(0 0.04em 0.107em rgba(0, 0, 0, 0.3))
+    drop-shadow(0 0 0.26em rgb(0 0 0 / calc(var(--halo) * 0.93)));
+}
+
+.ivlyrics-motion-word.is-active .ivlyrics-motion-solid.is-masked {
+  filter:
+    drop-shadow(0 0 0.16em color-mix(in srgb, var(--iv-motion-accent, #fff) 62%, transparent))
+    drop-shadow(0 0.04em 0.095em rgba(0, 0, 0, 0.27))
+    drop-shadow(0 0 0.24em rgb(0 0 0 / calc(var(--halo) * 0.53)));
+}
+
+.accent-glow .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-masked {
+  filter:
+    drop-shadow(0 0 0.025em #fff)
+    drop-shadow(0 0 0.104em color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 92%, transparent))
+    drop-shadow(0 0 0.24em color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 57%, transparent));
+}
+
+/* The filter-drawn tube's own glow moves from the clipped outline to the word. */
+.ivlyrics-motion-stage:not(.is-lite) .accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped.is-masked .ivlyrics-motion-shape {
+  filter: var(--iv-motion-ring);
+}
+
+.accent-neon .ivlyrics-motion-word.is-emph .ivlyrics-motion-solid.is-shaped.is-masked {
+  filter:
+    drop-shadow(0 0 0.08em var(--iv-motion-accent, #ff5ca0))
+    drop-shadow(0 0 0.28em var(--iv-motion-accent, #ff5ca0))
+    drop-shadow(0 0 0.7em color-mix(in srgb, var(--iv-motion-accent, #ff5ca0) 70%, transparent));
+}
+
+.ivlyrics-motion-stage .ivlyrics-motion-board .ivlyrics-motion-word.has-source-color .ivlyrics-motion-solid.is-masked,
+.ivlyrics-motion-board:is(.accent-gradient, .accent-chrome) .ivlyrics-motion-word.is-emph.has-source-color .ivlyrics-motion-solid.is-masked:not(.has-letters) {
+  filter:
+    drop-shadow(0 0.04em 0.09em #101016)
+    drop-shadow(0 0 0.146em rgb(0 0 0 / calc(var(--halo) * 0.8)));
 }
 
 /* A seal's outer ring is dashed. */
@@ -2831,6 +2888,9 @@ body {
   var SETTLED = Object.freeze({ opacity: 1, transform: "none", filter: "", clip: "", shadow: "" });
   var HIDDEN = Object.freeze({ opacity: 0, transform: "none", filter: "", clip: "", shadow: "" });
   var frame = /* @__PURE__ */ __name((values) => ({ filter: "", clip: "", shadow: "", ...values }), "frame");
+  var MASK_FX = /* @__PURE__ */ new Set(["wipe", "open", "lift", "shutter", "brush"]);
+  var MASK_EXITS = /* @__PURE__ */ new Set(["wipe", "sink", "shut"]);
+  var isMasked = /* @__PURE__ */ __name((fx, exit) => MASK_FX.has(fx) || MASK_EXITS.has(LETTER_EXITS[exit] || exit), "isMasked");
   var SPILL_EM = 0.6;
   var SPILL = "-" + SPILL_EM + "em";
   var solidFrame = /* @__PURE__ */ __name((fx, progress, seed = 0, rtl = false) => {
@@ -4044,6 +4104,8 @@ body {
     return onsets.sort((a, b) => a.time - b.time);
   }, "onsetsOf");
   var lineStartsOf = /* @__PURE__ */ __name((lines) => lines.map((line) => line.start).filter(Number.isFinite), "lineStartsOf");
+  var STEP_RANGE = [150, 450];
+  var STEP_LIMIT = 500;
   var fitWordGrid = /* @__PURE__ */ __name((onsets, starts) => {
     const coherenceAt = /* @__PURE__ */ __name((period2) => {
       let sx = 0;
@@ -4059,14 +4121,14 @@ body {
     }, "coherenceAt");
     const fits = [];
     let peak = 0;
-    for (let step = 150; step <= 450; step += 0.5) {
+    for (let step = STEP_RANGE[0]; step <= STEP_RANGE[1]; step += 0.5) {
       const fit = coherenceAt(step);
       fits.push({ step, ...fit });
       peak = Math.max(peak, fit.r);
     }
     if (peak < 0.3) return null;
     let tatum = fits.filter((fit) => fit.r >= peak * 0.92).reduce((a, b) => b.step > a.step ? b : a);
-    for (let step = tatum.step - 0.5; step <= tatum.step + 0.5; step += 0.05) {
+    for (let step = tatum.step - 0.5; step <= Math.min(tatum.step + 0.5, STEP_LIMIT); step += 0.05) {
       const fit = coherenceAt(step);
       if (fit.r > tatum.r) tatum = { step, ...fit };
     }
@@ -5208,9 +5270,13 @@ body {
         link.href = cssUrl(load);
         document.head.appendChild(link);
       }
-      link.addEventListener("load", () => resolve(true), { once: true });
+      link.addEventListener("load", () => {
+        linkLoads.set(id, Promise.resolve(true));
+        resolve(true);
+      }, { once: true });
       link.addEventListener("error", () => {
         linkLoads.delete(id);
+        link.remove();
         resolve(false);
       }, { once: true });
       motionHost.setTimeout(() => resolve(false), FONT_WAIT_MS);
@@ -9296,6 +9362,7 @@ Rules (the renderer holds the edit to them anyway):
 
   // src/features/motion/motionBoardDom.mjs
   var HOLLOW_ACCENTS = /* @__PURE__ */ new Set(["outline", "neon"]);
+  var UNLIT_ACCENTS = /* @__PURE__ */ new Set(["outline", "gradient", "chrome", "extrude", "sticker", "spectrum"]);
   var RING_EM = Object.freeze({ outline: 0.0225, neon: 0.025, trail: 0.014 });
   function createBoardMount({ document, camera, outlineOf = /* @__PURE__ */ __name(() => "", "outlineOf") }) {
     const shapes = motionShapes;
@@ -9349,6 +9416,14 @@ Rules (the renderer holds the edit to them anyway):
       solid.className = "ivlyrics-motion-solid";
       const hollow = spot.emph && !sourceColor && HOLLOW_ACCENTS.has(board.accent);
       const ink = hollow ? outlineHolder(document, solid, outlineOf(Math.max(0.75, spot.size * RING_EM[board.accent]))) : solid;
+      let reveal = null;
+      if (isMasked(line.fx, board.exit) && (sourceColor || !spot.emph || !UNLIT_ACCENTS.has(board.accent) && (board.accent !== "neon" || ink !== solid))) {
+        reveal = document.createElement("span");
+        reveal.className = "ivlyrics-motion-reveal";
+        if (ink !== solid) reveal.appendChild(ink);
+        solid.appendChild(reveal);
+      }
+      const letters = ink === solid && reveal ? reveal : ink;
       const cased = (spot.text || word.text) !== word.text;
       const textOf2 = /* @__PURE__ */ __name((char) => cased ? char.ch.toLocaleUpperCase() : char.ch, "textOf");
       let chars = null;
@@ -9359,7 +9434,7 @@ Rules (the renderer holds the edit to them anyway):
           charEl.className = "ivlyrics-motion-char";
           charEl.textContent = textOf2(char);
           if (mixedColors && char.color) charEl.style.color = char.color;
-          ink.appendChild(charEl);
+          letters.appendChild(charEl);
           return { el: charEl, char, text: charEl.textContent, cache: { text: charEl.textContent } };
         });
       } else if (mixedColors) {
@@ -9370,12 +9445,12 @@ Rules (the renderer holds the edit to them anyway):
             run = document.createElement("span");
             color = char.color;
             if (color) run.style.color = color;
-            ink.appendChild(run);
+            letters.appendChild(run);
           }
           run.textContent += textOf2(char);
         }
       } else {
-        ink.textContent = spot.text || word.text;
+        letters.textContent = spot.text || word.text;
       }
       wordEl.appendChild(solid);
       if (spot.emph && board.accent === "spark" && shapes?.createSvg) {
@@ -9386,7 +9461,7 @@ Rules (the renderer holds the edit to them anyway):
         wordEl.appendChild(spark);
       }
       lineEl.appendChild(wordEl);
-      return { el: wordEl, solid, box, spark, chars, word, index: wordIndex, size: spot.size, emph: spot.emph, sourceColor, pulse: spot.emph && (board.accent === "glow" || board.accent === "neon"), flex: flexOf(spot.spec), cache: {} };
+      return { el: wordEl, solid, reveal, box, spark, chars, word, index: wordIndex, size: spot.size, emph: spot.emph, sourceColor, pulse: spot.emph && (board.accent === "glow" || board.accent === "neon"), sheen: spot.emph && !sourceColor && board.accent === "chrome", flex: flexOf(spot.spec), cache: {} };
     }, "mountWord");
     const mountBoard = /* @__PURE__ */ __name((plan, index) => {
       const board = plan.boards[index];
@@ -9475,6 +9550,7 @@ Rules (the renderer holds the edit to them anyway):
   // src/features/motion/motionBoardPainter.mjs
   var NEAR = [240, 660, 0.86];
   var NEAR_THROUGH = [600, 980, 0.97];
+  var SHEEN_LEAD_MS = 700;
   var closenessOf = /* @__PURE__ */ __name((depth, near) => depth > PERSPECTIVE_PX * near[2] ? 0 : 1 - clamp01((depth - near[0]) / (near[1] - near[0])), "closenessOf");
   var writeCharacter = /* @__PURE__ */ __name((char, state) => {
     const { cache, el } = char;
@@ -9503,12 +9579,14 @@ Rules (the renderer holds the edit to them anyway):
       write(word.cache, "transform", frameState.transform, (value) => {
         word.solid.style.transform = value;
       });
+      const face2 = word.reveal || word.solid;
       write(word.cache, "filter", frameState.filter, (value) => {
-        word.solid.style.filter = value;
+        face2.style.filter = value;
       });
       write(word.cache, "clip", frameState.clip, (value) => {
-        word.solid.style.clipPath = value;
+        face2.style.clipPath = value;
       });
+      if (word.reveal) write(word.cache, "masked", !!frameState.clip && !frameState.shadow, (value) => word.solid.classList.toggle("is-masked", value));
       const shadow = word.sourceColor ? "" : frameState.shadow;
       write(word.cache, "shadow", shadow, (value) => {
         word.solid.style.textShadow = value;
@@ -9673,6 +9751,9 @@ Rules (the renderer holds the edit to them anyway):
         });
         if (time >= line.start - 900 && time <= lineEntry.animateUntil) paintWords(plan, board, lineEntry, time, distance, beat, fxPace);
         else settleLine(lineEntry, time > line.end);
+        for (const word of lineEntry.words) {
+          if (word.sheen) write(word.cache, "sheen", time >= word.word.start - SHEEN_LEAD_MS && time <= line.exitAt + line.exitSpan, (value) => word.el.classList.toggle("is-lit", value));
+        }
       }
       for (const item of entry.motifs) {
         const motif = item.motif;
@@ -11173,8 +11254,9 @@ Rules (the renderer holds the edit to them anyway):
           setFonts((current) => ({ key: needsKey, epoch: current.epoch + 1 }));
         });
         const fontSet = document?.fonts;
-        const late = /* @__PURE__ */ __name(() => {
-          if (cancelled) return;
+        const own = /* @__PURE__ */ new Set(["Pretendard Variable", "Pretendard", ...[...needs.values()].map(({ spec }) => spec.load.family)]);
+        const late = /* @__PURE__ */ __name((event) => {
+          if (cancelled || event?.fontfaces?.every((face2) => !own.has(String(face2.family).replace(/^["']|["']$/g, "")))) return;
           measureRef.current = motionType?.createMeasurer?.(document) || null;
           setFonts((current) => current.key === needsKey ? { key: needsKey, epoch: current.epoch + 1 } : current);
         }, "late");
