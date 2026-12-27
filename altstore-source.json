@@ -20,6 +20,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "2.0.29",
+          "buildVersion": "104",
+          "date": "2026-12-27",
+          "localizedDescription": "설정 화면을 처음부터 새로 만들었고, 곡이 바뀔 때 앨범 아트와 배경이 부드럽게 이어집니다. 2.0.28 이후에 모은 수정 50여 개를 함께 담았습니다.\n\nThe settings are completely redesigned, and the cover and background fade from one song into the next. More than 50 changes since 2.0.28 are included.",
+          "downloadURL": "https://github.com/ivLis-Studio/ivLyrics-IOS/releases/download/v2.0.29/ivLyrics-IOS-v2.0.29-unsigned.ipa",
+          "size": 15126545,
+          "sha256": "6556f9c3ce062bce672d143209849c1f74002a79a1809e8e9bf18469a27cf064",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.0.28",
           "buildVersion": "103",
           "date": "2026-12-24",
